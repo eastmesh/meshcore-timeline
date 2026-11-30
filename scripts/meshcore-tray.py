@@ -15,6 +15,8 @@ def main():
     menu = Gtk.Menu()
     def open_web():
         bind = (Path.home() / ".config/meshcore-timeline/bind").read_text().strip()
+        if bind.startswith("0.0.0.0:"):
+            bind = "127.0.0.1:" + bind.split(":", 1)[1]
         webbrowser.open("http://" + bind + "/")
     def add(label, action):
         item = Gtk.MenuItem(label=label)

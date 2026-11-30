@@ -18,7 +18,7 @@ preflight
 if [[ -z $bind ]]; then
  if [[ -f $config/bind ]]; then bind=$(<"$config/bind");
  elif [[ -e $unit ]]; then die 'Existing service: specify its address with --bind to adopt it';
- else bind=127.0.0.1:8876; fi
+ else bind=0.0.0.0:8876; fi
 fi
 validate_bind "$bind"
 if ((deps)); then
@@ -59,5 +59,6 @@ systemctl --user enable "$service"
 if ((tray)); then install_tray; else step 'Skipping desktop tray'; fi
 activate "$bind"
 step 'Install complete'
-echo "Open http://$bind/ and connect your companion once. No login or TLS; use a trusted LAN only."
+if [[ $bind == 0.0.0.0:* ]]; then echo "Listening on all IPv4 interfaces. For LAN access, open http://SERVER_IP:${bind##*:}/"; fi
+echo "Open http://${bind/#0.0.0.0:/127.0.0.1:}/ and connect your companion once. No login or TLS; use a trusted LAN only."
 if ((tray)); then echo 'Tray starts at desktop login. Open MeshCore Timeline Tray from the app menu to start it now.'; fi

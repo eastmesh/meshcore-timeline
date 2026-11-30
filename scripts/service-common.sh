@@ -15,9 +15,10 @@ validate_bind(){
 import ipaddress,sys
 try:
     host, port = sys.argv[1].split(':')
-    assert not ipaddress.IPv4Address(host).is_unspecified and port.isascii() and port.isdecimal() and 1 <= int(port) <= 65535 and str(int(port)) == port
+    ipaddress.IPv4Address(host)
+    assert port.isascii() and port.isdecimal() and 1 <= int(port) <= 65535 and str(int(port)) == port
 except (ValueError, AssertionError):
-    sys.exit('Use a specific IPv4 address and port, e.g. 127.0.0.1:8876')
+    sys.exit('Use an IPv4 address and port, e.g. 127.0.0.1:8876')
 PY
 }
 build(){
@@ -39,6 +40,7 @@ install_tray(){
 }
 activate(){
  local bind=$1 had=0
+ local probe=${bind/#0.0.0.0:/127.0.0.1:}
  step 'Installing binary atomically; retaining previous build'
  install -d "$(dirname "$binary")"
  if [[ -x $binary ]]; then cp -p "$binary" "$binary.previous"; had=1; fi
@@ -47,9 +49,9 @@ activate(){
  step 'Starting or restarting the service (briefly disconnects the companion)'
  local pid
  if systemctl --user restart "$service" &&
-    curl --noproxy '*' --retry 5 --retry-connrefused --max-time 3 -fsS "http://$bind/api/state" | python3 -c 'import json,sys; assert "connection" in json.load(sys.stdin)' &&
+    curl --noproxy '*' --retry 5 --retry-connrefused --max-time 3 -fsS "http://$probe/api/state" | python3 -c 'import json,sys; assert "connection" in json.load(sys.stdin)' &&
     pid=$(systemctl --user show "$service" -p MainPID --value) && cmp -s "$binary" "/proc/$pid/exe"; then
-  step "Verified replacement process and API at http://$bind/"
+  step "Verified replacement process and API at http://$probe/"
  else
   step 'Verification failed; rolling back executable'
   if ((had)); then install -m755 "$binary.previous" "$binary.new"; mv -f "$binary.new" "$binary"; systemctl --user restart "$service" || true;

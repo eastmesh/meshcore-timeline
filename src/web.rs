@@ -49,6 +49,12 @@ fn load_target(path:&std::path::Path)->Option<Target>{
     decode_target(&serde_json::from_slice(&bytes).ok()?)
 }
 
+fn valid_host(addr: SocketAddr, host: &str) -> bool {
+    if !addr.ip().is_unspecified() { return host == addr.to_string(); }
+    host.parse::<SocketAddr>().is_ok_and(|h| h.is_ipv4() && !h.ip().is_unspecified() && h.port() == addr.port())
+        || (addr.port() == 80 && host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| !ip.is_unspecified()))
+}
+
 fn respond(req: Request, status: u16, mime: &str, data: Vec<u8>) {
     let _ = req.respond(Response::from_data(data).with_status_code(StatusCode(status))
         .with_header(Header::from_bytes("Content-Type", mime).unwrap())
@@ -60,6 +66,16 @@ fn reply(req: Request, status: u16, data: Value) { respond(req, status, "applica
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wildcard_bind_accepts_numeric_hosts_on_its_port() {
+        let wildcard = "0.0.0.0:8876".parse().unwrap();
+        assert!(valid_host(wildcard, "127.0.0.1:8876"));
+        assert!(valid_host(wildcard, "192.168.1.25:8876"));
+        assert!(!valid_host(wildcard, "example.com:8876"));
+        assert!(!valid_host(wildcard, "192.168.1.25:9999"));
+        assert!(!valid_host("127.0.0.1:8876".parse().unwrap(), "192.168.1.25:8876"));
+    }
 
     #[test]
     fn companion_profiles_reopen_and_can_be_forgotten() {
@@ -105,7 +121,6 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
     let mut room_credentials: serde_json::Map<String,Value> = std::fs::read(&room_file).ok().filter(|b|b.len()<=262144).and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
     let mut room_pending = HashMap::<[u8;32],(String,String,std::time::Instant)>::new();
     let mut attempted = std::collections::HashSet::new();
-    let authority = addr.to_string();
     loop {
         app.tick();
         if let Some(t)=pending.as_ref().filter(|_|app.connected() && app.me.is_some()) {
@@ -134,7 +149,8 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
         }
         let Some(mut req) = server.recv_timeout(Duration::from_millis(50)).map_err(|e| e.to_string())? else { continue };
         let header = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str());
-        if header("Host") != Some(authority.as_str()) {
+        let host = header("Host").unwrap_or("");
+        if !valid_host(addr, host) {
             reply(req, 403, json!({"error":"Use the configured server address"})); continue;
         }
         let path = req.url().split('?').next().unwrap_or("");
@@ -179,7 +195,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
         if req.method() != &Method::Post || path != "/api/action" {
             reply(req,404,json!({"error":"Not found"})); continue;
         }
-        if header("Origin") != Some(format!("http://{authority}").as_str()) || header("Content-Type") != Some("application/json") || !matches!(req.body_length(), Some(1..=4096)) {
+        if header("Origin") != Some(format!("http://{host}").as_str()) || header("Content-Type") != Some("application/json") || !matches!(req.body_length(), Some(1..=4096)) {
             reply(req,403,json!({"error":"Same-origin JSON required"})); continue;
         }
         let mut body = Vec::new();

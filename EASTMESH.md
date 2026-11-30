@@ -18,7 +18,7 @@ The browser service remembers the companion after a successful connection and re
 From a checkout, run as the account that should own the service (not as root):
 
 ```sh
-./scripts/install.sh                      # loopback by default
+./scripts/install.sh                      # all IPv4 interfaces on fresh installs
 ./scripts/install.sh --bind YOUR_LAN_IP:8876 # use a fixed LAN address
 ./scripts/update.sh                       # from a clean checkout; GitHub access required
 ```

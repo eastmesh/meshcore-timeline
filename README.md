@@ -35,7 +35,7 @@ cd meshcore-timeline
 ./scripts/update.sh
 ```
 
-The default install listens at `http://127.0.0.1:8876/`. For LAN access, run `./scripts/install.sh --bind YOUR_LAN_IP:8876` with the host’s actual LAN address. The service starts at boot. On desktops with AppIndicator support, **MeshCore Timeline Tray** starts at graphical login and opens the browser or desktop app. Use `--no-tray` on a headless server.
+Fresh installs bind to `0.0.0.0:8876` (all IPv4 interfaces). Open `http://127.0.0.1:8876/` on the host or use the host’s numeric IPv4 address from another device. Use `./scripts/install.sh --bind 127.0.0.1:8876` for local-only access. Existing installs keep their configured bind address. The service starts at boot. On desktops with AppIndicator support, **MeshCore Timeline Tray** starts at graphical login and opens the browser or desktop app. Use `--no-tray` on a headless server.
 
 > **Trusted networks only.** The web client has no login or TLS. Anyone who can reach it can read messages, transmit, change radio settings, and request private-key export. Do not expose it to the internet or untrusted networks.
 
