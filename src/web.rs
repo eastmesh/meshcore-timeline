@@ -1,0 +1,248 @@
+use crate::{app::{App, ChatKey, Conn}, link::{self, Target, Scanner}};
+use serde_json::{Value, json};
+use std::{collections::HashMap, io::Read, net::SocketAddr, sync::Arc, time::Duration};
+use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
+
+fn web_message(id: usize, m: &crate::app::Message) -> Value {
+    let timestamp = if m.ts == 0 { m.recv } else { u64::from(m.ts) };
+    json!([id,timestamp,if m.out {"You"} else {&m.author},m.text,m.id,format!("{:?}",m.status),m.snr])
+}
+
+fn confirmed(v: &Value, expected: &str) -> bool { v["confirm"].as_str() == Some(expected) }
+
+fn encode_target(t: &Target) -> Value {
+    match t {
+        Target::Tcp(a) => json!({"kind":"tcp","endpoint":a.to_string()}),
+        Target::Serial(p) => json!({"kind":"serial","endpoint":p}),
+        Target::Ble{id,name,pin} => json!({"kind":"ble","endpoint":id,"name":name,"pin":pin}),
+    }
+}
+fn decode_target(v: &Value) -> Option<Target> {
+    let e=v["endpoint"].as_str().filter(|s| !s.is_empty() && !s.contains('\0'))?;
+    match v["kind"].as_str()? {
+        "tcp" => e.parse::<SocketAddr>().ok().filter(|a|a.port()!=0 && !a.ip().is_unspecified()).map(Target::Tcp),
+        "serial" => Some(Target::Serial(e.into())),
+        "ble" => Some(Target::Ble{id:e.into(),name:v["name"].as_str()?.into(),pin:v["pin"].as_u64().filter(|&n|n<=999999)? as u32}),
+        _=>None,
+    }
+}
+fn save_target(path:&std::path::Path, target:Option<&Target>) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp=path.with_extension("new");
+    let mut opts=std::fs::OpenOptions::new(); opts.write(true).create_new(true);
+    #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt; opts.mode(0o600);}
+    let mut f=opts.open(&tmp)?;
+    let result=(||{ f.write_all(target.map(encode_target).unwrap_or(Value::Null).to_string().as_bytes())?; f.sync_all()?; std::fs::rename(&tmp,path) })();
+    if result.is_err(){let _=std::fs::remove_file(tmp);} result
+}
+fn load_target(path:&std::path::Path)->Option<Target>{
+    let f=std::fs::File::open(path).ok()?;
+    let mut bytes=Vec::new(); f.take(4097).read_to_end(&mut bytes).ok()?;
+    if bytes.len()>4096{return None;}
+    decode_target(&serde_json::from_slice(&bytes).ok()?)
+}
+
+fn respond(req: Request, status: u16, mime: &str, data: Vec<u8>) {
+    let _ = req.respond(Response::from_data(data).with_status_code(StatusCode(status))
+        .with_header(Header::from_bytes("Content-Type", mime).unwrap())
+        .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap())
+        .with_header(Header::from_bytes("X-Content-Type-Options", "nosniff").unwrap()));
+}
+fn reply(req: Request, status: u16, data: Value) { respond(req, status, "application/json", data.to_string().into_bytes()); }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn companion_profiles_reopen_and_can_be_forgotten() {
+        let dir=std::env::var_os("TMPDIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join(format!("mesh-profile-test-{}",std::process::id()));
+        std::fs::create_dir(&dir).unwrap(); let path=dir.join("profile.json");
+        for target in [Target::Tcp("127.0.0.1:4500".parse().unwrap()),Target::Serial("/dev/ttyACM0".into()),Target::Ble{id:"id".into(),name:"Companion".into(),pin:123456}] {
+            save_target(&path,Some(&target)).unwrap(); assert_eq!(load_target(&path),Some(target));
+        }
+        #[cfg(unix)] {use std::os::unix::fs::PermissionsExt;assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode()&0o777,0o600);}
+        save_target(&path,None).unwrap();assert_eq!(load_target(&path),None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reset_requires_explicit_confirmation() {
+        assert!(!confirmed(&json!({"op":"reset"}), "RESET"));
+        assert!(!confirmed(&json!({"confirm":"reset"}), "RESET"));
+        assert!(confirmed(&json!({"confirm":"RESET"}), "RESET"));
+    }
+
+    #[test]
+    fn web_message_uses_sender_timestamp_unless_missing() {
+        let mut m = crate::app::Message { id: 4, out: false, ts: 1_700_000_000, recv: 1_700_003_600,
+            author: "Sam".into(), text: "Delayed message".into(), status: crate::app::Status::Received,
+            txt_type: 0, snr: None, path_len: 0, ack: 0, attempt: 0, deadline: None, repeats: vec![] };
+        assert_eq!(web_message(0, &m)[1], json!(1_700_000_000u64));
+        m.ts = 0;
+        assert_eq!(web_message(0, &m)[1], json!(1_700_003_600u64));
+    }
+}
+
+pub fn run(addr: SocketAddr) -> Result<(), String> {
+    let server = Server::http(addr).map_err(|e| e.to_string())?;
+    let mut app = App::new(Arc::new(|| {}));
+    let mut ids = HashMap::<ChatKey, usize>::new();
+    let mut scan: Option<(Scanner, std::time::Instant)> = None;
+    let profile=crate::util::data_dir().join("web-companion.json");
+    let mut saved=load_target(&profile);
+    let mut pending:Option<Target>=None;
+    let mut paused=false;
+    let mut retry=std::time::Instant::now();
+    let authority = addr.to_string();
+    loop {
+        app.tick();
+        if let Some(t)=pending.as_ref().filter(|_|app.connected() && app.me.is_some()) {
+            if save_target(&profile,Some(t)).is_ok(){saved=pending.take();} else {pending=None; app.toast("Could not save companion connection".into());}
+        }
+        if !paused && app.conn==Conn::Disconnected && std::time::Instant::now()>=retry {
+            if let Some(t)=pending.as_ref().or(saved.as_ref()){app.connect(t.clone());retry=std::time::Instant::now()+Duration::from_secs(10);}
+        }
+        let Some(mut req) = server.recv_timeout(Duration::from_millis(50)).map_err(|e| e.to_string())? else { continue };
+        let header = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str());
+        if header("Host") != Some(authority.as_str()) {
+            reply(req, 403, json!({"error":"Use the configured server address"})); continue;
+        }
+        let path = req.url().split('?').next().unwrap_or("");
+        if req.method() == &Method::Get {
+            let asset: Option<(&str, &[u8])> = match path {
+                "/" => Some(("text/html; charset=utf-8", include_bytes!("../web/index.html"))),
+                "/app.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/app.js"))),
+                "/fonts/Ubuntu-Light.ttf" => Some(("font/ttf", include_bytes!("../assets/fonts/Ubuntu-Light.ttf"))),
+                _ => None,
+            };
+            if let Some((mime, bytes)) = asset { respond(req, 200, mime, bytes.to_vec()); continue; }
+            let value = match path {
+                "/api/state" => {
+                    let channels: Vec<_> = app.channels.iter().map(|ch| {
+                        let k = ChatKey::Channel(ch.secret);
+                        let next = ids.len(); let id = *ids.entry(k).or_insert(next);
+                        let chat = app.chats.get(&k);
+                        let messages: Vec<_> = chat.into_iter().flat_map(|c| c.msgs.iter().rev().take(250)).map(|m| web_message(id, m)).collect();
+                        json!({"id":id,"name":app.chat_title(&k),"unread":chat.map_or(0,|c| c.unread),"messages":messages})
+                    }).collect();
+                    let radio = app.me.as_ref().map(|m| json!({"name":m.name,"frequency":m.freq_khz,"bandwidth":m.bw_hz,"sf":m.sf,"cr":m.cr,"power":m.tx_power,"maxPower":m.max_tx_power,"lat":m.lat,"lon":m.lon,"repeat":app.device.as_ref().and_then(|d| d.repeat),"clock":app.device_clock.map(|(t,_)|t)}));
+                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channels":channels,"radio":radio,"remembered":saved.is_some(),"limit":crate::ui::MAX_TEXT.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
+                }
+                "/api/settings" if app.connected() => {
+                    let device = app.device.as_ref();
+                    json!({"model":device.map(|d| &d.model),"firmware":device.map(|d| &d.version),"console":device.is_some_and(|d|d.fw_ver>=14),"pathHash":device.and_then(|d|d.path_hash_mode),"scope":app.default_scope.as_ref().map(|s|s.as_ref().map(|c|c.0.as_str()).unwrap_or("")),"tuning":app.tuning,"autoadd":app.autoadd,"preferences":app.me.as_ref().map(|m|[m.manual_add_contacts,m.telemetry_modes,m.advert_loc_policy,m.multi_acks]),"channels":app.channels.iter().map(|c|json!([c.idx,c.name])).collect::<Vec<_>>(),"free":app.free_channel_slot(),"custom":app.custom_vars,"battery":app.batt})
+                }
+                "/api/devices" => json!({"serial":link::serial::list_ports(),"ble":scan.as_ref().map(|(s,_)| s.results.lock().unwrap().iter().map(|f| json!([f.id,f.name])).collect::<Vec<_>>()),"scanError":scan.as_ref().and_then(|(s,_)|s.error.lock().unwrap().clone())}),
+                _ => { reply(req,404,json!({"error":"Not found"})); continue; }
+            };
+            reply(req,200,value); continue;
+        }
+        if req.method() != &Method::Post || path != "/api/action" {
+            reply(req,404,json!({"error":"Not found"})); continue;
+        }
+        if header("Origin") != Some(format!("http://{authority}").as_str()) || header("Content-Type") != Some("application/json") || !matches!(req.body_length(), Some(1..=4096)) {
+            reply(req,403,json!({"error":"Same-origin JSON required"})); continue;
+        }
+        let mut body = Vec::new();
+        let value = req.as_reader().take(4096).read_to_end(&mut body).ok().and_then(|_| serde_json::from_slice::<Value>(&body).ok()).unwrap_or(Value::Null);
+        let text = |k: &str| value[k].as_str().unwrap_or("");
+        let result = match text("op") {
+            "scan" => { if scan.as_ref().is_none_or(|(_,t)|t.elapsed()>Duration::from_secs(12)) { scan = Some((Scanner::start(Arc::new(||{})),std::time::Instant::now())); } Ok(()) }
+            "connect" => {
+                let endpoint = text("endpoint");
+                let target = match text("transport") {
+                    "tcp" => endpoint.parse::<SocketAddr>().ok().filter(|a| a.port()!=0 && !a.ip().is_unspecified()).map(Target::Tcp),
+                    "serial" => link::serial::list_ports().into_iter().find(|(p,_)| p==endpoint).map(|(p,_)|Target::Serial(p)),
+                    "ble" => scan.as_ref().and_then(|(s,_)|s.results.lock().unwrap().iter().find(|f|f.id==endpoint).cloned()).map(|f|Target::Ble{id:f.id,name:f.name,pin:value["pin"].as_u64().filter(|p|*p<=999999).unwrap_or(0) as u32}),
+                    _ => None,
+                };
+                if let Some(t)=target { pending=Some(t.clone()); paused=false; retry=std::time::Instant::now()+Duration::from_secs(10); app.me=None; app.connect(t); Ok(()) } else { Err("Select a discovered device or enter a TCP IP:port") }
+            }
+            "disconnect" => { paused=true;pending=None;app.disconnect(); Ok(()) }
+            "forget" => { if save_target(&profile,None).is_ok(){saved=None;pending=None;paused=true;app.disconnect();Ok(())}else{Err("Could not clear saved companion")} }
+            _ if !app.connected() || app.me.is_none() => Err("Radio is not ready"),
+            "send" => {
+                let id = value["channel"].as_u64();
+                let key = app.channels.iter().map(|c|ChatKey::Channel(c.secret)).find(|k|ids.get(k).map(|i|*i as u64)==id && id.is_some());
+                let msg = text("text").trim();
+                let limit=crate::ui::MAX_TEXT.saturating_sub(app.me.as_ref().unwrap().name.len()+2);
+                if let Some(k)=key.filter(|_|!msg.is_empty() && msg.len()<=limit) {app.send_text(k,msg);Ok(())} else {Err("Invalid channel or message length")}
+            }
+            "path-hash" if app.device.as_ref().and_then(|d|d.path_hash_mode).is_some() => {
+                if let Some(n)=value["mode"].as_u64().filter(|&n|n<=2) {app.save_path_hash_mode(n as u8);Ok(())} else {Err("Invalid path hash size")}
+            }
+            "scope" if app.default_scope.is_some() && value["name"].is_string() && text("name").len()<=30 && !text("name").contains('\0') => {
+                let n=text("name").trim().trim_start_matches('#'); app.save_scope((!n.is_empty()).then_some(n));Ok(())
+            }
+            "tuning" if app.tuning.is_some() => {
+                let int=|key|value[key].as_u64().and_then(|v|u32::try_from(v).ok());
+                if let (Some(rx),Some(air))=(int("rx"),int("air")) {app.save_tuning(rx,air);Ok(())} else {Err("Invalid tuning values")}
+            }
+            "preferences" => (|| {
+                let int=|key,max|value[key].as_u64().filter(|&n|n<=max).map(|n|n as u8).ok_or("Invalid preferences");
+                let telemetry = int("basic",2)? | int("location",2)?<<2 | int("sensor",2)?<<4;
+                let manual=int("manual",1)?; let share=int("share",1)?; let acks=int("acks",1)?;
+                if app.autoadd.is_some() {app.save_autoadd(int("config",31)?,int("hops",64)?);}
+                app.save_other(manual,telemetry,share,acks); Ok(())
+            })(),
+            "custom" if app.custom_vars.iter().any(|(k,_)|k==text("name")) && value["value"].is_string() && text("value").len()<=100 && !text("value").contains('\0') => {app.save_custom_var(text("name"),text("value"));Ok(())}
+            "channel" => (|| {
+                let max=app.device.as_ref().ok_or("Channel capacity not available")?.max_channels;
+                let slot=value["slot"].as_u64().filter(|&s|s<u64::from(max)).ok_or("Invalid channel slot")? as u8;
+                let existing=app.channels.iter().find(|c|c.idx==slot);
+                if value["remove"].as_bool()==Some(true) {
+                    if existing.is_none() || !confirmed(&value,"REMOVE") {return Err("Channel removal requires confirmation");}
+                    app.set_channel(slot,"",[0;16]);return Ok(());
+                }
+                let name=text("name").trim();
+                if name.is_empty() || name.len()>31 || name.contains('\0') {return Err("Invalid channel name");}
+                let key=if !text("key").is_empty() {crate::util::unhex(text("key")).and_then(|v|<[u8;16]>::try_from(v).ok())} else if name.starts_with('#') {Some(crate::util::hashtag_secret(name))} else {existing.map(|c|c.secret)};
+                app.set_channel(slot,name,key.ok_or("Enter a 32-digit hex channel key or a #hashtag name")?);Ok(())
+            })(),
+            "channel-key" if confirmed(&value,"REVEAL") => {
+                if let Some(ch)=app.channels.iter().find(|c|Some(u64::from(c.idx))==value["slot"].as_u64()) {reply(req,200,json!({"key":crate::util::hex(&ch.secret)}));continue;}
+                Err("Channel not found")
+            }
+            "key-export" if confirmed(&value,"EXPORT") => {app.private_key=None;app.export_private_key();Ok(())}
+            "key-read" if confirmed(&value,"EXPORT") => {reply(req,200,json!({"key":app.private_key.take().map(|k|crate::util::hex(&k))}));continue;}
+            "key-import" if confirmed(&value,"IMPORT") => {
+                if let Some(k)=crate::util::unhex(text("key")).and_then(|v|<[u8;64]>::try_from(v).ok()) {app.import_private_key(k);Ok(())} else {Err("Enter a 128-digit hexadecimal key")}
+            }
+            "reset" if confirmed(&value,"RESET") => {app.factory_reset();Ok(())}
+            "reboot" if confirmed(&value,"REBOOT") => {app.reboot();Ok(())}
+            "telemetry" => {app.request_self_telemetry();Ok(())}
+            "diagnostics" => {reply(req,200,json!({"telemetry":app.self_telemetry,"console":app.cli_log}));continue;}
+            "cli" if app.device.as_ref().is_some_and(|d|d.fw_ver>=14) && !text("command").trim().is_empty() && text("command").len()<=120 && !text("command").contains(['\0','\r','\n']) => {app.run_cli(text("command"));Ok(())}
+            "rf" => (|| {
+                let int = |name: &str, min: i64, max: i64| value[name].as_i64().filter(|n| (min..=max).contains(n)).ok_or("Invalid RF parameters");
+                let khz = int("frequency",150000,2500000)? as u32;
+                let bw = int("bandwidth",1000,500000)? as u32;
+                let sf = int("sf",5,12)? as u8;
+                let cr = int("cr",5,8)? as u8;
+                let me = app.me.as_ref().ok_or("Radio is not ready")?;
+                let tx = int("power",-9,i64::from(me.max_tx_power))? as i8;
+                let old_repeat = app.device.as_ref().and_then(|d|d.repeat);
+                let repeat = old_repeat.map(|old|value["repeat"].as_bool().unwrap_or(old));
+                if repeat == Some(true) && !app.repeat_freqs.is_empty() && !app.repeat_freqs.iter().any(|&(lo,hi)|(lo..=hi).contains(&khz)) {return Err("Repeat is not allowed on this frequency");}
+                let change_power = me.tx_power != tx;
+                if (khz,bw,sf,cr) != (me.freq_khz,me.bw_hz,me.sf,me.cr) || repeat != old_repeat {app.save_radio(khz,bw,sf,cr,repeat);}
+                if change_power {app.save_tx_power(tx);}
+                Ok(())
+            })(),
+            "location" => {
+                if let (Some(lat),Some(lon)) = (value["lat"].as_f64().filter(|n|(-90.0..=90.0).contains(n)),value["lon"].as_f64().filter(|n|(-180.0..=180.0).contains(n))) {app.save_location(lat,lon);Ok(())} else {Err("Invalid latitude or longitude")}
+            }
+            "pin" => {
+                if let Some(pin)=value["pin"].as_u64().filter(|p|*p==0 || (100000..=999999).contains(p)) {app.save_pin(pin as u32);Ok(())} else {Err("Use six digits or 0 to clear the PIN")}
+            }
+            "read-clock" => {app.read_device_clock();Ok(())}
+            "refresh-contacts" => {app.refresh_contacts();Ok(())}
+            "advert" => {app.advert(value["flood"].as_bool().unwrap_or(false));Ok(())}
+            "clock" => {app.sync_clock();Ok(())}
+            "name" if !text("name").trim().is_empty() && text("name").len()<=31 && !text("name").contains('\0') => {app.save_name(text("name"));Ok(())}
+            _ => Err("Unsupported or invalid action"),
+        };
+        if let Err(e)=result {reply(req,400,json!({"error":e}));} else {reply(req,202,json!({"accepted":true}));}
+    }
+}

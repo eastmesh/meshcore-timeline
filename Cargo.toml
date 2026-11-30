@@ -13,8 +13,10 @@ path = "src/main.rs"
 # GUI: immediate-mode, OpenGL (glow) backend only - no wgpu, no persistence/serde, no accesskit.
 # Fonts are bundled from assets/fonts instead of egui's default set (see src/fonts.rs).
 eframe = { version = "0.35", default-features = false, features = ["glow", "x11", "wayland"] }
+serde_json = "1"
 # Font parser already used inside egui; used directly to pick system fallback fonts.
 skrifa = { version = "0.42", default-features = false, features = ["std"] }
+tiny_http = "0.12"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -1,0 +1,334 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const channels = ['#public', '#eastmesh', '#ops'];
+const colors = ['#79bdf2', '#7cdbc2', '#f2b776'];
+let data = [
+  [0,25,'Sam','Radio check from the trailhead.'], [1,173,'Maya','At the ridge now. I’ll stay here for another ten minutes. The southern track is slippery after the rain.'],
+  [0,295,'Lee','Copy, receiving you clearly.'], [2,325,'Jo','Heading back to base.'],
+  [1,470,'Lee','Heading up from the trailhead.'], [1,475,'Maya','I can see the southern track from here.'], [1,479,'Sam','Thanks, I’ll take the northern route.']
+];
+let mode = 'chat', start = 0, span = 600, latest = 600, selected = null;
+const drafts = ['', '', ''];
+const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
+let live = false, radioReady = false, byteLimit = 0;
+const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:false}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toISOString().slice(11,19);
+let activeChannel = 0;
+const channel = () => activeChannel;
+function sidebar() {
+  const query = $('search').value.trim().toLowerCase();
+  const rows = channels.flatMap((name, i) => {
+    if (!name || !name.toLowerCase().includes(query)) return [];
+    const button = element('button', name);
+    button.setAttribute('aria-pressed', String(i === activeChannel));
+    button.onclick = () => { activeChannel = i; chat(); $('conversations').querySelector('[aria-pressed="true"]')?.focus(); };
+    return [button];
+  });
+  $('conversations').replaceChildren(...(rows.length ? rows : [element('p', 'No matching channels', 'muted')]));
+}
+function chat() {
+  sidebar();
+  $('chatTitle').textContent = channels[channel()] || 'No channel';
+  $('messages').replaceChildren(...data.filter(m => m[0] === channel()).map(m => {
+    const item = element('article', '', m[2] === 'You' ? 'outgoing' : ''); item.append(element('strong',m[2]),element('time',` · ${clock(m[1])}`),element('p',m[3])); return item;
+  }));
+  syncComposer();
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+function syncComposer() {
+  $('destination').textContent = channels[channel()] || 'No channel';
+  $('draft').value = drafts[channel()] || '';
+  $('draft').disabled = $('composer').querySelector('button').disabled = live && !(radioReady && channels[channel()]);
+}
+function selectTrack(i) {
+  activeChannel = i;
+  syncComposer();
+  for (const label of $('board').querySelectorAll('button.name')) {
+    const active = Number(label.dataset.channel) === i;
+    label.setAttribute('aria-pressed', String(active));
+    label.parentElement.classList.toggle('active', active);
+  }
+}
+function zoom(next, fraction = .5) {
+  next = Math.max(20, Math.min(3600, next));
+  start += (span - next) * fraction;
+  span = next;
+}
+function inspect(group, message) {
+  selectTrack(group[0][0]);
+  const first = group[0][1], last = group.at(-1)[1];
+  const target = message ? 90 : Math.max(30, (last - first) * 1.4);
+  if (span > target) {
+    span = target;
+    start = (message ? message[1] : (first + last) / 2) - span / 2;
+    timeline();
+  }
+  read(group, message);
+}
+function read(group, message) {
+  selected = message;
+  $('reader').hidden = false;
+  $('detail').textContent = message ? `${channels[message[0]]} · ${message[2]} · ${clock(message[1])}` : `${channels[group[0][0]]} · ${group.length} messages`;
+  $('body').textContent = message ? message[3] : '';
+  $('reply').hidden = !message;
+  $('choices').replaceChildren(...(!message ? group.map(m => {
+    const b = element('button',`${clock(m[1])} · ${m[2]} · ${m[3].slice(0, 45)}`);
+    b.onclick = () => { inspect(group,m); $('reply').focus(); }; return b;
+  }) : []));
+  for (const b of $('board').querySelectorAll('.clip')) b.setAttribute('aria-current', String(b.messages.includes(selected)));
+}
+function timeline() {
+  const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
+  board.replaceChildren();
+  function row(label, i) {
+    const r = element('div','','row'), lane = element('div','','lane');
+    const title = element(i === undefined ? 'div' : 'button',label,'name');
+    if (i !== undefined) {
+      title.dataset.channel = i;
+      title.setAttribute('aria-pressed', String(i === channel()));
+      title.onclick = () => selectTrack(i);
+      lane.dataset.channel = i;
+      r.classList.toggle('active', i === channel());
+    }
+    r.append(title,lane); board.append(r); return lane;
+  }
+  const ruler = row('Local time');
+  for(let i=0;i<5;i++) { const tick = element('time',clock(start + i * span/5),'tick'); tick.style.left = `${i*20}%`; ruler.append(tick); }
+  channels.forEach((name,i) => {
+    const lane = row(name,i); lane.style.setProperty('--track',colors[i%colors.length]);
+    const groups = [];
+    for (const m of data.filter(m => m[0] === i && m[1] >= start && m[1] < start + span).sort((a,b) => a[1]-b[1])) {
+      const prev = groups.at(-1);
+      if (prev && m[1] - prev[0][1] < span * .17) prev.push(m); else groups.push([m]);
+    }
+    for (const group of groups) {
+      const m = group[0], b = element('button',group.length > 1 ? `${group.length} messages` : `${m[2]} · ${m[3]}`,'clip');
+      b.style.left = `${(m[1]-start)/span*100}%`;
+      // Leave room for a legible hit target near the right edge without changing its time anchor.
+      b.style.width = `min(16%, calc(100% - ${(m[1]-start)/span*100}%))`;
+      b.messages = group;
+      b.title = group.length === 1 ? m[3] : `${group.length} nearby messages`;
+      b.setAttribute('aria-current',String(group.includes(selected)));
+      b.onclick = () => inspect(group,group.length === 1 ? m : null);
+      lane.append(b);
+    }
+  });
+  board.scrollLeft = left;
+  board.scrollTop = top;
+}
+function view(next) {
+  mode = next;
+  for (const name of ['chat','timeline']) {
+    $(name).hidden = name !== mode;
+    $(`${name}Tab`).setAttribute('aria-pressed',String(name === mode));
+  }
+  $(mode === 'chat' ? 'chatComposer' : 'timelineComposer').append($('composer'), $('demoNotice'));
+  if(mode === 'chat') chat(); else { syncComposer(); timeline(); }
+}
+$('chatTab').onclick = () => view('chat');
+$('timelineTab').onclick = () => view('timeline');
+$('search').oninput = sidebar;
+$('draft').oninput = () => { drafts[channel()] = $('draft').value; };
+$('composer').onsubmit = async e => {
+  e.preventDefault(); const text = drafts[channel()].trim(); if (!text) return;
+  if (live) {
+    const ch = channel();
+    if (new TextEncoder().encode(text).length > byteLimit) { $('demoNotice').textContent = `Message exceeds ${byteLimit} UTF-8 bytes`; return; }
+    try { await action('send',{channel:ch,text}); if (drafts[ch]?.trim() === text) drafts[ch]=''; syncComposer(); await refresh(); }
+    catch (err) { $('demoNotice').textContent = err.message; }
+    return;
+  }
+  const atLatest = start + span >= latest - 1 && start <= latest;
+  data.push([channel(),latest++,'You',text]);
+  if (atLatest) start = latest + span * .18 - span; drafts[channel()] = '';
+  if (mode === 'chat') chat(); else { syncComposer(); timeline(); }
+};
+$('controls').onclick = e => {
+  const op = e.target.dataset.op;
+  if (op === 'in') zoom(span/1.5);
+  if (op === 'out') zoom(span*1.5);
+  if (op === 'earlier') start -= span/4;
+  if (op === 'later') start += span/4;
+  if (op === 'reset') start = latest-span*.82;
+  if (op) timeline();
+};
+const board = $('board');
+board.addEventListener('wheel', e => {
+  const lane = e.target.closest('.lane');
+  if (!lane || !e.deltaY || e.shiftKey || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  const r = lane.getBoundingClientRect();
+  zoom(span * (e.deltaY < 0 ? 1/1.25 : 1.25), (e.clientX - r.left) / r.width);
+  timeline();
+}, {passive:false});
+let drag;
+board.addEventListener('pointerdown', e => {
+  const lane = e.target.closest('.lane');
+  if (!lane || e.target.closest('button') || e.button !== 0 || drag) return;
+  drag = {id:e.pointerId, x:e.clientX, start, width:lane.clientWidth, channel:lane.dataset.channel, moved:false};
+  board.setPointerCapture(e.pointerId);
+});
+board.addEventListener('pointermove', e => {
+  if (drag?.id !== e.pointerId) return;
+  const delta = e.clientX - drag.x;
+  if (!drag.moved && Math.abs(delta) < 5) return;
+  drag.moved = true;
+  board.classList.add('dragging');
+  start = drag.start - delta * span / drag.width;
+  timeline();
+});
+function endDrag(e) {
+  if (drag?.id !== e.pointerId) return;
+  if (e.type === 'pointerup' && !drag.moved && drag.channel !== undefined) selectTrack(Number(drag.channel));
+  drag = undefined;
+  board.classList.remove('dragging');
+}
+for (const type of ['pointerup','pointercancel','lostpointercapture']) board.addEventListener(type,endDrag);
+$('reply').onclick = () => {
+  if (!selected) return;
+  const [i,,author] = selected, mention = `@[${author}] `;
+  activeChannel = i;
+  if(author !== 'You' && !(drafts[i] || '').startsWith(mention)) drafts[i] = mention + (drafts[i] || '');
+  view('chat'); $('draft').focus();
+};
+function closeReader() {
+  if ($('reader').hidden) return;
+  const anchor = $('board').querySelector('[aria-current="true"]');
+  $('reader').hidden = true; selected = null; timeline();
+  if (anchor) [...$('board').querySelectorAll('.clip')].find(b => b.messages[0] === anchor.messages[0])?.focus();
+  else $('board').focus();
+}
+$('close').onclick = closeReader;
+document.addEventListener('keydown',e => { if(e.key === 'Escape' && mode === 'timeline') closeReader(); });
+chat();
+
+async function action(op, fields={}) {
+  const response = await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,...fields})});
+  const result = await response.json(); if (!response.ok) throw Error(result.error); return result;
+}
+let signature = '', refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    const response = await fetch('/api/state',{cache:'no-store'});
+    if (!response.ok) throw Error('Radio server unavailable');
+    const state = await response.json();
+    if (!live) { live=true; latest=Math.floor(Date.now()/1000); start=latest-span*.82; selected=null; $('reader').hidden=true; drafts.fill(''); }
+    $('connection').textContent=state.connection;
+    $('forget').hidden=!state.remembered;
+    radioReady=state.connection==='Connected' && !!state.radio;
+    byteLimit=state.limit;
+    $('radioSettings').hidden=!radioReady;
+    if (state.radio) {
+      const r=state.radio;
+      $('rf').textContent=`${r.frequency/1000} MHz · ${r.bandwidth/1000} kHz · SF${r.sf} · CR ${r.cr} · ${r.power} dBm`;
+      for (const [id,v] of Object.entries({nodeName:r.name,frequency:r.frequency/1000,bandwidth:r.bandwidth/1000,sf:r.sf,cr:r.cr,power:r.power,lat:r.lat,lon:r.lon})) {
+        const input=$(id); if (document.activeElement!==input && !input.dataset.edited) input.value=v;
+      }
+      $('power').max=r.maxPower;
+      $('repeatRow').hidden=r.repeat===null;
+      if (!$('repeat').dataset.edited) $('repeat').checked=!!r.repeat;
+      $('clockValue').textContent=r.clock ? new Date(r.clock*1000).toLocaleString() : '';
+    }
+    $('composer').querySelector('button').textContent='Send';
+    $('draft').placeholder='Type a message…';
+    $('demoNotice').textContent=radioReady ? `${byteLimit} UTF-8 bytes maximum` : 'Connect a companion to send and receive.';
+    const next=JSON.stringify(state.channels);
+    if (next!==signature) {
+      signature=next;
+      const prior=selected;
+      channels.length=0;
+      state.channels.forEach(ch=>{channels[ch.id]=ch.name;});
+      data=state.channels.flatMap(ch=>ch.messages).sort((a,b)=>a[1]-b[1] || a[4]-b[4]);
+      if (prior) {selected=data.find(m=>m[0]===prior[0] && m[4]===prior[4]) || null; if (!selected) $('reader').hidden=true;}
+      if (!channels[activeChannel]) activeChannel=state.channels[0]?.id ?? 0;
+      view(mode);
+    } else syncComposer();
+  } catch(err) { if (live) { radioReady=false; syncComposer(); $('connection').textContent=err.message; } }
+  finally { refreshing=false; }
+}
+async function devices() {
+  const response=await fetch('/api/devices'); if (!response.ok) return;
+  const list=await response.json(), kind=$('transport').value, select=$('devices'), current=select.value;
+  const rows=kind==='ble'?(list.ble||[]):list.serial;
+  select.replaceChildren(...rows.map(([id,name])=>{const o=element('option',name||id);o.value=id;return o;}));
+  if (rows.some(([id])=>id===current)) select.value=current;
+  if(kind==='ble' && list.scanError) $('radioError').textContent=list.scanError;
+}
+function transport() {
+  const type=$('transport').value;
+  $('endpoint').hidden=type!=='tcp'; $('devices').hidden=type==='tcp'; $('pin').hidden=$('scan').hidden=type!=='ble';
+  if (type!=='tcp') devices().catch(()=>{});
+}
+$('transport').onchange=transport;
+$('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); };
+function command(id,op,fields=()=>({})) {
+  $(id).onclick=async()=>{try{await action(op,fields());$('radioError').textContent='Request queued';await refresh();}catch(err){$('radioError').textContent=err.message;}};
+}
+command('connect','connect',()=>({transport:$('transport').value,endpoint:$('transport').value==='tcp'?$('endpoint').value.trim():$('devices').value,pin:Number($('pin').value)}));
+command('disconnect','disconnect'); command('forget','forget'); command('scan','scan'); command('syncClock','clock'); command('advert','advert'); command('saveName','name',()=>({name:$('nodeName').value}));
+for (const id of ['nodeName','frequency','bandwidth','sf','cr','power','lat','lon','repeat']) $(id).addEventListener('input',()=>$(id).dataset.edited='1');
+command('saveRf','rf',()=>({frequency:Math.round($('frequency').valueAsNumber*1000),bandwidth:Math.round($('bandwidth').valueAsNumber*1000),sf:$('sf').valueAsNumber,cr:$('cr').valueAsNumber,power:$('power').valueAsNumber,repeat:$('repeat').checked}));
+command('saveLocation','location',()=>({lat:$('lat').valueAsNumber,lon:$('lon').valueAsNumber}));
+command('savePin','pin',()=>({pin:/^(0|[1-9]\d{5})$/.test($('newPin').value) ? Number($('newPin').value) : null}));
+command('readClock','read-clock'); command('refreshContacts','refresh-contacts');
+refresh(); setInterval(()=>{refresh();if($('radio').open && $('transport').value!=='tcp')devices().catch(()=>{});},1500);
+
+const advanced = $('advanced');
+let settingsSignature = '';
+async function loadSettings() {
+  if (!$('radio').open || !radioReady) { advanced.hidden=true; settingsSignature=''; return; }
+  const response=await fetch('/api/settings'); if(!response.ok) return;
+  const cfg=await response.json(), signature=JSON.stringify(cfg);
+  if (signature===settingsSignature || advanced.contains(document.activeElement)) return;
+  settingsSignature=signature; advanced.hidden=false; advanced.replaceChildren();
+  const group=title=>{const d=element('details',''); d.append(element('summary',title)); advanced.append(d); return d;};
+  const field=(parent,label,value='',type='text')=>{
+    const l=element('label',label+' '), input=element('input',''); input.type=type;
+    if(type==='checkbox') input.checked=!!value; else input.value=value;
+    l.append(input); parent.append(l); return input;
+  };
+  const button=(parent,label,fn)=>{const b=element('button',label); b.onclick=async()=>{
+    try { $('radioError').textContent=''; await fn(); } catch(e) { $('radioError').textContent=e.message; }
+  }; parent.append(b);};
+  const queue=async(op,values)=>{await action(op,values); $('radioError').textContent='Request queued; waiting for device readback';};
+  const ask=(phrase,label)=>window.prompt(`${label} Type ${phrase} to continue.`)===phrase;
+  const run=(parent,label,op,args)=>button(parent,label,async()=>{await queue(op,args());});
+  const dev=group('Device information and maintenance');
+  dev.append(element('p',[cfg.model,cfg.firmware,cfg.battery ? (cfg.battery[0]/1000).toFixed(2)+' V':null].filter(Boolean).join(' · ')));
+  const diagnostics=element('pre',''); diagnostics.style.whiteSpace='pre-wrap';
+  run(dev,'Request telemetry','telemetry',()=>({}));
+  if(cfg.console){const cmd=field(dev,'Radio console');run(dev,'Run','cli',()=>({command:cmd.value}));}
+  button(dev,'Read diagnostics',async()=>{const d=await action('diagnostics'); diagnostics.textContent=[...d.telemetry.map(([k,v])=>`${k}: ${v}`),...d.console].join('\n');}); dev.append(diagnostics);
+  button(dev,'Reboot radio',async()=>{if(ask('REBOOT','Reboot this companion?'))await queue('reboot',{confirm:'REBOOT'});});
+  button(dev,'Factory reset',async()=>{if(ask('RESET','Erase this companion’s settings?'))await queue('reset',{confirm:'RESET'});});
+  const adv=group('Routing and tuning');
+  if(cfg.pathHash!==null){const h=field(adv,'Path hash bytes (1–3)',cfg.pathHash+1,'number');run(adv,'Save path hash','path-hash',()=>({mode:h.valueAsNumber-1}));}
+  if(cfg.scope!==null){const scope=field(adv,'Flood region',cfg.scope);run(adv,'Save region','scope',()=>({name:scope.value}));}
+  if(cfg.tuning){const rx=field(adv,'Receive delay base',cfg.tuning[0]/1000,'number'), air=field(adv,'Airtime factor',cfg.tuning[1]/1000,'number');run(adv,'Save tuning','tuning',()=>({rx:Math.round(rx.valueAsNumber*1000),air:Math.round(air.valueAsNumber*1000)}));}
+  run(adv,'Flood advert','advert',()=>({flood:true}));
+  if(cfg.preferences){const [manual,telemetry,share,acks]=cfg.preferences, node=group('Node preferences');
+    const m=field(node,'Limit automatic contact additions',manual,'checkbox'), l=field(node,'Include location in adverts',share,'checkbox'), a=field(node,'Extra ACKs',acks,'checkbox');
+    const modes=['Basic','Location','Sensor'].map((label,i)=>{const el=element('select',''); const wrap=element('label',label+' telemetry '); ['Nobody','Favourites','Everyone'].forEach((name,n)=>{const o=element('option',name);o.value=n;el.append(o);}); el.value=Math.min(2,(telemetry>>(i*2))&3);wrap.append(el);node.append(wrap);return el;});
+    const types=cfg.autoadd?['Overwrite oldest non-favourite','Companions','Repeaters','Room servers','Sensors'].map((x,i)=>field(node,x,cfg.autoadd[0]&(1<<i),'checkbox')):[];
+    const hops=cfg.autoadd?field(node,'Maximum hops (0 = unlimited)',cfg.autoadd[1],'number'):null;
+    run(node,'Save preferences','preferences',()=>({manual:+m.checked,share:+l.checked,acks:+a.checked,basic:+modes[0].value,location:+modes[1].value,sensor:+modes[2].value,config:types.reduce((v,e,i)=>v|(+e.checked<<i),0),hops:hops?.valueAsNumber}));
+  }
+  const ch=group('Channels');
+  for(const [slot,name] of [...cfg.channels,...(cfg.free===null?[]:[[cfg.free,'']])]){
+    const row=element('div',''); ch.append(row);
+    const n=field(row,`Slot ${slot}`,name), key=field(row,'Channel key','','password');
+    run(row,name?'Save channel':'Add channel','channel',()=>({slot,name:n.value,key:key.value}));
+    if(name){button(row,'Reveal key',async()=>{if(ask('REVEAL','Show this channel key over the LAN?')){const d=await action('channel-key',{slot,confirm:'REVEAL'}); key.value=d.key;key.type='text';}});
+      button(row,'Remove',async()=>{if(ask('REMOVE',`Remove ${name}?`)) await queue('channel',{slot,remove:true,confirm:'REMOVE'});});}
+  }
+  if(cfg.custom.length){const custom=group('Sensor settings');for(const [name,value] of cfg.custom){const fieldValue=field(custom,name,value);run(custom,'Save '+name,'custom',()=>({name,value:fieldValue.value}));}}
+  const identity=group('Identity (private key)'); identity.append(element('p','Anyone who obtains this key can impersonate your node. This LAN connection is not encrypted.'));
+  const imported=field(identity,'Import key','','password');
+  button(identity,'Replace identity',async()=>{if(ask('IMPORT','Replace this companion identity?')){await queue('key-import',{key:imported.value,confirm:'IMPORT'});imported.value='';}});
+  const output=field(identity,'Exported key'); output.readOnly=true; output.hidden=true;
+  button(identity,'Export key',async()=>{if(!ask('EXPORT','Reveal this private key?'))return; await action('key-export',{confirm:'EXPORT'}); for(let i=0;i<10 && $('radio').open;i++){await new Promise(r=>setTimeout(r,400));const d=await action('key-read',{confirm:'EXPORT'});if(d.key){output.value=d.key;output.hidden=false;return;}}throw Error('No private key received');});
+  button(identity,'Hide key',()=>{output.value='';output.hidden=true;});
+}
+$('radio').addEventListener('close',()=>{advanced.replaceChildren();settingsSignature='';$('newPin').value='';});
+setInterval(()=>{loadSettings().catch(()=>{});},1000);

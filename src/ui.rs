@@ -93,6 +93,7 @@ pub struct Gui {
     ports: Vec<(String, String)>,
     scanner: Option<Scanner>,
     pin: String,
+    tcp_endpoint: String,
     show_settings: bool,
     tab: SettingsTab,
     form: Form,
@@ -102,6 +103,9 @@ pub struct Gui {
     chan: Option<ChanForm>,
     import: Option<String>,
     compose: HashMap<ChatKey, String>,
+    timeline_mode: bool,
+    timeline_chat: Option<ChatKey>,
+    timeline: crate::timeline::Timeline,
     search: String,
     filter: Filter,
     password: String,
@@ -113,7 +117,7 @@ pub struct Gui {
 }
 
 const BWS: [f32; 10] = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125.0, 250.0, 500.0];
-const MAX_TEXT: usize = 150;
+pub(crate) const MAX_TEXT: usize = 150;
 
 impl Gui {
     pub fn new(cc: &eframe::CreationContext) -> Gui {
@@ -127,6 +131,7 @@ impl Gui {
             show_connect: true,
             ports: serial::list_ports(),
             scanner: None,
+            tcp_endpoint: String::new(),
             pin,
             show_settings: false,
             tab: SettingsTab::Node,
@@ -137,6 +142,9 @@ impl Gui {
             chan: None,
             import: None,
             compose: HashMap::new(),
+            timeline_mode: false,
+            timeline_chat: None,
+            timeline: crate::timeline::Timeline::new(util::now()),
             search: String::new(),
             filter: Filter::All,
             password: String::new(),
@@ -206,6 +214,7 @@ impl Gui {
     fn connect(&mut self, t: Target) {
         self.scanner = None;
         match &t {
+            Target::Tcp(addr) => self.app.settings.set("last", &format!("tcp:{addr}")),
             Target::Serial(p) => self.app.settings.set("last", &format!("serial:{p}")),
             Target::Ble { id, name, .. } => self.app.settings.set("last", &format!("ble:{id}\t{name}")),
         }
@@ -486,6 +495,40 @@ impl Gui {
 
     // ------------------------------------------------------------ chat view
 
+    fn composer(&mut self, ui: &mut egui::Ui, key: ChatKey, is_repeater: bool) {
+        let ready = self.app.connected() && match key {
+            ChatKey::Channel(secret) => self.app.channels.iter().any(|c| c.secret == secret),
+            _ => true,
+        };
+        egui::Panel::bottom("composer").show(ui, |ui| {
+            ui.add_space(6.0);
+            let limit = match key {
+                ChatKey::Channel(_) => MAX_TEXT.saturating_sub(self.app.me.as_ref().map(|m| m.name.len() + 2).unwrap_or(0)),
+                _ => MAX_TEXT,
+            };
+            let text = self.compose.entry(key).or_default();
+            let mut send = false;
+            ui.horizontal(|ui| {
+                let hint = if is_repeater { "CLI command (log in as admin first), e.g. ver, neighbors, clock" } else { "Type a message…" };
+                let w = ui.available_width() - 90.0;
+                let r = ui.add_enabled(ready, egui::TextEdit::singleline(text).hint_text(hint).desired_width(w).char_limit(limit));
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    send = true;
+                    r.request_focus();
+                }
+                if ui.add_enabled(ready && !text.trim().is_empty(), egui::Button::new("Send")).clicked() {
+                    send = true;
+                }
+            });
+            let n = text.len();
+            ui.label(RichText::new(format!("{n}/{limit} bytes")).small().color(if n > limit { Color32::RED } else { Color32::GRAY }));
+            if send && !text.trim().is_empty() && text.len() <= limit {
+                let t = std::mem::take(text);
+                self.app.send_text(key, &t);
+            }
+        });
+    }
+
     fn chat_view(&mut self, ui: &mut egui::Ui, key: ChatKey) {
         let contact = match key {
             ChatKey::Contact(pk) => self.app.contact(&pk).cloned(),
@@ -545,33 +588,7 @@ impl Gui {
         });
         // composer
         let is_repeater = contact.as_ref().map(|c| c.kind == proto::ADV_REPEATER).unwrap_or(false);
-        egui::Panel::bottom("composer").show(ui, |ui| {
-            ui.add_space(6.0);
-            let limit = match key {
-                ChatKey::Channel(_) => MAX_TEXT.saturating_sub(self.app.me.as_ref().map(|m| m.name.len() + 2).unwrap_or(0)),
-                _ => MAX_TEXT,
-            };
-            let text = self.compose.entry(key).or_default();
-            let mut send = false;
-            ui.horizontal(|ui| {
-                let hint = if is_repeater { "CLI command (log in as admin first), e.g. ver, neighbors, clock" } else { "Type a message…" };
-                let w = ui.available_width() - 90.0;
-                let r = ui.add_enabled(self.app.connected(), egui::TextEdit::singleline(text).hint_text(hint).desired_width(w).char_limit(limit));
-                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    send = true;
-                    r.request_focus();
-                }
-                if ui.add_enabled(self.app.connected() && !text.trim().is_empty(), egui::Button::new("Send")).clicked() {
-                    send = true;
-                }
-            });
-            let n = text.len();
-            ui.label(RichText::new(format!("{n}/{limit} bytes")).small().color(if n > limit { Color32::RED } else { Color32::GRAY }));
-            if send && !text.trim().is_empty() && text.len() <= limit {
-                let t = std::mem::take(text);
-                self.app.send_text(key, &t);
-            }
-        });
+        self.composer(ui, key, is_repeater);
         // messages
         let mono = is_repeater;
         let room = contact.as_ref().map(|c| c.kind == proto::ADV_ROOM).unwrap_or(false);
@@ -894,6 +911,8 @@ impl Gui {
             if let Some(last) = self.app.settings.get("last").map(str::to_string) {
                 let target = if let Some(p) = last.strip_prefix("serial:") {
                     Some(Target::Serial(p.to_string()))
+                } else if let Some(addr) = last.strip_prefix("tcp:") {
+                    addr.parse().ok().map(Target::Tcp)
                 } else if let Some(b) = last.strip_prefix("ble:") {
                     let (id, name) = b.split_once('\t').unwrap_or((b, b));
                     Some(Target::Ble { id: id.into(), name: name.into(), pin: self.pin.parse().unwrap_or(0) })
@@ -921,6 +940,15 @@ impl Gui {
                     pick = Some(Target::Serial(p.clone()));
                 }
             }
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.strong("TCP");
+                ui.add(egui::TextEdit::singleline(&mut self.tcp_endpoint).hint_text("IP:port").desired_width(145.0));
+                let addr = self.tcp_endpoint.trim().parse::<std::net::SocketAddr>().ok().filter(|a| a.port() != 0);
+                if ui.add_enabled(addr.is_some(), egui::Button::new("Connect TCP")).clicked() {
+                    pick = addr.map(Target::Tcp);
+                }
+            });
             ui.separator();
             ui.horizontal(|ui| {
                 ui.strong("Bluetooth LE");
@@ -1835,11 +1863,56 @@ impl eframe::App for Gui {
                 }
             });
         }
-        egui::Panel::left("side").resizable(true).default_size(280.0).size_range(200.0..=480.0).show(ui, |ui| self.sidebar(ui));
-        egui::CentralPanel::default().show(ui, |ui| match self.app.selected {
-            Some(k) => self.chat_view(ui, k),
-            None => self.home(ui),
+        egui::Panel::top("view-mode").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.selectable_label(!self.timeline_mode, "Chat").clicked() {
+                    self.timeline_mode = false;
+                }
+                if ui.selectable_label(self.timeline_mode, "Timeline").clicked() && !self.timeline_mode {
+                    self.timeline_mode = true;
+                    self.timeline_chat = self.app.selected.take();
+                }
+            });
         });
+        if self.timeline_mode {
+            egui::CentralPanel::default().show(ui, |ui| {
+                if let Some(key) = self.timeline.destination().filter(|key| self.app.channels.iter().any(|c| *key == ChatKey::Channel(c.secret))) {
+                    egui::Panel::bottom("timeline-destination").show(ui, |ui| { ui.label(format!("To: {}", self.app.chat_title(&key))); });
+                    self.composer(ui, key, false);
+                } else {
+                    egui::Panel::bottom("timeline-destination").show(ui, |ui| { ui.weak("Select a configured channel to send a message"); });
+                }
+                if let Some((key, id)) = self.timeline.live(ui, &self.app) {
+                    ui.horizontal(|ui| {
+                        if ui.button("Open in Chat").clicked() {
+                            self.timeline_mode = false;
+                            self.timeline_chat = Some(key);
+                        }
+                        if ui.button("Reply in Chat").clicked() {
+                            if let Some(msg) = self.app.chats.get(&key).and_then(|c| c.msgs.iter().find(|m| m.id == id)) {
+                                if !msg.out && !msg.author.is_empty() {
+                                    let mention = format!("@[{}] ", msg.author);
+                                    let draft = self.compose.entry(key).or_default();
+                                    if !draft.starts_with(&mention) { draft.insert_str(0, &mention); }
+                                }
+                            }
+                            self.timeline_mode = false;
+                            self.timeline_chat = Some(key);
+                        }
+                        if self.app.chats.get(&key).is_some_and(|c| c.unread > 0) && ui.button("Mark channel read").clicked() {
+                            if let Some(chat) = self.app.chats.get_mut(&key) { chat.unread = 0; }
+                        }
+                    });
+                }
+            });
+        } else {
+            if let Some(key) = self.timeline_chat.take() { self.select(key); }
+            egui::Panel::left("side").resizable(true).default_size(280.0).size_range(200.0..=480.0).show(ui, |ui| self.sidebar(ui));
+            egui::CentralPanel::default().show(ui, |ui| match self.app.selected {
+                Some(k) => self.chat_view(ui, k),
+                None => self.home(ui),
+            });
+        }
         if self.show_connect {
             self.connect_window(&ctx);
         }

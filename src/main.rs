@@ -8,8 +8,11 @@ mod fonts;
 mod link;
 mod proto;
 mod store;
+mod timeline;
+mod timeline_layout;
 mod ui;
 mod util;
+mod web;
 
 /// User-visible application name. "MeshCore" is used only to say what the app works with.
 pub const APP_NAME: &str = "Rust Desktop Client for MeshCore";
@@ -42,7 +45,12 @@ fn scan_cli() {
 fn probe_cli(arg: &str, pin: u32) {
     use link::{Link, LinkEvent, Target};
     use std::time::{Duration, Instant};
-    let target = if arg.starts_with("/org/bluez") || arg.len() == 17 && arg.contains(':') || arg.starts_with('{') {
+    let target = if let Some(addr) = arg.strip_prefix("tcp:") {
+        match addr.parse() {
+            Ok(addr) => Target::Tcp(addr),
+            Err(_) => { eprintln!("Use tcp:<IP>:<port>"); return; }
+        }
+    } else if arg.starts_with("/org/bluez") || arg.len() == 17 && arg.contains(':') || arg.starts_with('{') {
         Target::Ble { id: arg.into(), name: arg.into(), pin }
     } else {
         Target::Serial(arg.into())
@@ -158,6 +166,11 @@ fn probe_cli(arg: &str, pin: u32) {
 
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--web") {
+        let result = args.get(i+1).and_then(|s|s.parse().ok()).ok_or("Usage: --web IP:port".to_owned()).and_then(web::run);
+        if let Err(e) = result { eprintln!("{e}"); std::process::exit(1); }
+        return Ok(());
+    }
     // `--check-fonts <text>`: report which system fonts would be loaded to draw <text>.
     if let Some(i) = args.iter().position(|a| a == "--check-fonts") {
         let ctx = eframe::egui::Context::default();
@@ -194,5 +207,8 @@ fn main() -> eframe::Result<()> {
     // egui repaints only on demand, so vsync buys nothing here; it also makes the
     // GL swap block forever on some Wayland compositors (seen on KDE Plasma).
     opts.glow_options.vsync = false;
+    if args.iter().any(|a| a == "--timeline-demo") {
+        return eframe::run_native("MeshCore Timeline Demo", opts, Box::new(|cc| Ok(Box::new(timeline::Demo::new(cc)))));
+    }
     eframe::run_native(APP_NAME, opts, Box::new(|cc| Ok(Box::new(ui::Gui::new(cc)))))
 }

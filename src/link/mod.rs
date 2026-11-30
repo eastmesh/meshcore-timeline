@@ -6,6 +6,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 pub mod serial;
+mod tcp;
 
 #[cfg(target_os = "linux")]
 mod dbus;
@@ -32,12 +33,14 @@ pub const NUS_TX: &str = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Serial(String),
+    Tcp(std::net::SocketAddr),
     Ble { id: String, name: String, pin: u32 },
 }
 
 impl Target {
     pub fn label(&self) -> String {
         match self {
+            Target::Tcp(addr) => format!("TCP {addr}"),
             Target::Serial(p) => format!("USB {p}"),
             Target::Ble { name, .. } => format!("BLE {name}"),
         }
@@ -69,6 +72,7 @@ impl Link {
             .name("link".into())
             .spawn(move || {
                 let res = match &target {
+                    Target::Tcp(addr) => tcp::run(*addr, rx, &st, &notify),
                     Target::Serial(path) => serial::run(path, rx, &st, &notify),
                     Target::Ble { id, pin, .. } => ble::run(id, *pin, rx, &st, &notify),
                 };
@@ -153,4 +157,30 @@ pub(crate) fn stopped(s: &AtomicBool) -> bool {
 
 pub(crate) fn drain(rx: &Receiver<Vec<u8>>) -> Vec<Vec<u8>> {
     rx.try_iter().collect()
+}
+
+#[cfg(test)]
+#[test]
+fn tcp_companion_exchanges_framed_messages() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (tx, rx) = channel();
+    let link = Link::open(Target::Tcp(addr), Arc::new(move |e| { let _ = tx.send(e); }));
+    assert!(matches!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), LinkEvent::Connected));
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    link.send(vec![1, 2]);
+    let mut bytes = [0; 5];
+    peer.read_exact(&mut bytes).unwrap();
+    assert_eq!(&bytes, b"<\x02\x00\x01\x02");
+    peer.write_all(b">\x02").unwrap();
+    peer.write_all(b"\x00\x03\x04>\x01\x00\x05").unwrap();
+    for expected in [vec![3, 4], vec![5]] {
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), LinkEvent::Frame(f) if f == expected));
+    }
+    drop(peer);
+    assert!(matches!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), LinkEvent::Closed(_)));
 }
