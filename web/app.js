@@ -4,7 +4,10 @@ const channels = ['#public', '#eastmesh', '#ops'];
 const colors = ['#79bdf2', '#7cdbc2', '#f2b776'];
 const TRACK_COLOR_STORAGE = 'meshcore.timeline.track-colors.v1';
 const HIDDEN_TRACKS_STORAGE = 'meshcore.timeline.hidden-tracks.v1';
-let trackColorOverrides = {}, hiddenTracks = new Set();
+const TRACK_ORDER_STORAGE = 'meshcore.timeline.track-order.v1';
+const TRACK_HEIGHT_STORAGE = 'meshcore.timeline.track-height.v1';
+let trackColorOverrides = {}, hiddenTracks = new Set(), trackOrder=[];
+let trackHeightScale=1;
 try {
   const saved=JSON.parse(localStorage.getItem(TRACK_COLOR_STORAGE)||'{}');
   if(saved && typeof saved==='object' && !Array.isArray(saved)) trackColorOverrides=saved;
@@ -12,6 +15,14 @@ try {
 try {
   const saved=JSON.parse(localStorage.getItem(HIDDEN_TRACKS_STORAGE)||'[]');
   if(Array.isArray(saved)) hiddenTracks=new Set(saved.filter(key=>typeof key==='string' && /^(channel|dm|room):[0-9]+$/.test(key)));
+} catch {}
+try {
+  const saved=JSON.parse(localStorage.getItem(TRACK_ORDER_STORAGE)||'[]');
+  if(Array.isArray(saved)) trackOrder=[...new Set(saved.filter(key=>typeof key==='string' && /^(channel|dm|room):[0-9]+$/.test(key)))];
+} catch {}
+try {
+  const saved=Number(localStorage.getItem(TRACK_HEIGHT_STORAGE));
+  if(Number.isFinite(saved) && saved>=0.5 && saved<=3) trackHeightScale=saved;
 } catch {}
 function trackKey(kind,id) { return `${kind}:${id}`; }
 function trackColor(kind,id) {
@@ -78,16 +89,39 @@ function persistHiddenTracks() {
   try { localStorage.setItem(HIDDEN_TRACKS_STORAGE,JSON.stringify([...hiddenTracks].sort())); } catch {}
 }
 function updateTrackVisibilityControls() {
-  $('hideTrack').disabled=hiddenTracks.has(trackKey(trackKind(channel()),channel()));
   $('showAll').disabled=!hiddenTracks.size && [...$('trackFilters').querySelectorAll('input[data-kind]')].every(input=>input.checked) && !$('trackSearch').value;
 }
 function invalidatePlaybackQueue() {
   if(playbackRunning) pausePlayback();
   playbackQueue=[];playbackIndex=-1;syncPlaybackControls();
 }
-function hideSelectedTrack() {
-  invalidatePlaybackQueue();
-  hiddenTracks.add(trackKey(trackKind(channel()),channel()));
+function mergeVisibleTrackOrder(fullOrder,beforeOrder,afterOrder) {
+  const visible=new Set(beforeOrder),replacement=[...afterOrder],merged=[];
+  for(const key of fullOrder) merged.push(visible.has(key)?replacement.shift():key);
+  return merged.concat(replacement);
+}
+function persistTrackOrder() {
+  try { localStorage.setItem(TRACK_ORDER_STORAGE,JSON.stringify(trackOrder)); } catch {}
+}
+function moveVisibleTrack(key,direction) {
+  const visible=[...$('board').querySelectorAll('.row[data-track-key]')].map(row=>row.dataset.trackKey);
+  const from=visible.indexOf(key),to=from+direction;
+  if(from<0 || to<0 || to>=visible.length) return false;
+  [visible[from],visible[to]]=[visible[to],visible[from]];
+  trackOrder=mergeVisibleTrackOrder(trackOrder,trackOrder.filter(k=>[...$('board').querySelectorAll('.row[data-track-key]')].some(row=>row.dataset.trackKey===k)),visible);
+  persistTrackOrder();timeline();
+  $('board').querySelector(`.row[data-track-key="${key}"] .track-reorder`)?.focus({preventScroll:true});
+  return true;
+}
+function setTrackHeight(scale,persist=true) {
+  trackHeightScale=Math.max(.5,Math.min(3,Math.round(scale*4)/4));
+  if(persist) try { localStorage.setItem(TRACK_HEIGHT_STORAGE,String(trackHeightScale)); } catch {}
+  $('trackHeightLevel').textContent=`${trackHeightScale.toFixed(trackHeightScale%1?2:0)}×`;
+  $('trackHeightLevel').title=`Track height ${trackHeightScale}×; time scale unchanged`;
+  timeline();
+}
+function hideTrack(kind,id) {
+  hiddenTracks.add(trackKey(kind,id));
   persistHiddenTracks();timeline();
 }
 function showAllTracks() {
@@ -106,15 +140,37 @@ function openConversation(id) {
   $('roomStatus').textContent='';
   chat();
 }
+function destinationEntries() {
+  const rows=channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]);
+  return rows.concat([...contacts.values()].map(c=>({id:c.id,name:c.name,kind:c.kind||'dm'})));
+}
+function destinationLabel(entry) {
+  return entry.kind==='channel'?entry.name:`${entry.kind==='room'?'Room':'Companion'} · ${entry.name}`;
+}
 function sidebar() {
   const query = $('search').value.trim().toLowerCase();
-  const entries=channels.flatMap((name,id)=>name?[[id,name,0]]:[]);
-  const rows=entries.filter(([,name])=>name.toLowerCase().includes(query)).map(([id,name,unread])=>{
-    const b=element('button',unread?`${name} (${unread})`:name);
-    b.setAttribute('aria-pressed',String(id===activeChannel));
-    b.onclick=()=>openConversation(id);return b;
-  });
-  $('conversations').replaceChildren(...(rows.length?[element('h2','Channels'),...rows]:[element('p','No channels found.','muted')]));
+  const groups={channel:[],room:[],dm:[]};
+  destinationEntries().filter(entry=>destinationLabel(entry).toLowerCase().includes(query)).forEach(entry=>(groups[entry.kind] ||= []).push(entry));
+  const children=[];
+  for(const [kind,label] of [['channel','Channels'],['room','Rooms'],['dm','Companions']]) {
+    if(!groups[kind].length) continue;
+    children.push(element('h2',label));
+    for(const entry of groups[kind]) {
+      const b=element('button',destinationLabel(entry));
+      b.dataset.kind=entry.kind;b.dataset.destination=String(entry.id);
+      b.setAttribute('aria-pressed',String(entry.id===activeChannel));
+      b.onclick=()=>openConversation(entry.id);children.push(b);
+    }
+  }
+  $('conversations').replaceChildren(...(children.length?children:[element('p','No conversations found.','muted')]));
+  const target=$('newChatTarget');
+  if(target) {
+    const current=String(activeChannel);
+    target.replaceChildren(element('option','Choose a destination…'));
+    target.firstElementChild.disabled=true;target.firstElementChild.value='';
+    for(const entry of destinationEntries()) { const option=element('option',destinationLabel(entry));option.value=String(entry.id);option.dataset.kind=entry.kind;target.append(option); }
+    target.value=destinationEntries().some(e=>String(e.id)===current)?current:'';
+  }
 }
 function dmDelivery(status) {
   if (status === 'Pending') return 'Sending…';
@@ -338,12 +394,22 @@ function timeline() {
       title.onclick=()=>selectTrack(i);
       lane.dataset.channel=i;
       r.classList.toggle('active',i===channel());
+      const reorder=element('button','⠿','track-reorder');
+      reorder.type='button';reorder.title=`Drag to reorder ${label}; focus and use Alt+Up/Down to move`;
+      reorder.setAttribute('aria-label',`Reorder track: ${label}`);reorder.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');
+      reorder.addEventListener('keydown',e=>{
+        if(e.altKey && (e.key==='ArrowUp' || e.key==='ArrowDown')) {e.preventDefault();moveVisibleTrack(key,e.key==='ArrowUp'?-1:1);}
+      });
       const picker=document.createElement('input');
       picker.type='color';picker.className='track-color';picker.value=color;
       picker.title=`Track color: ${label}`;picker.setAttribute('aria-label',`Track color: ${label}`);
       picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value));
       picker.addEventListener('change',()=>applyTrackColor(kind,i,picker.value,true));
-      header.append(title,picker);r.append(header,lane);
+      const hide=element('button','','track-hide');
+      hide.type='button';hide.title=`Hide track: ${label}`;hide.setAttribute('aria-label',`Hide track: ${label}`);
+      hide.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><path d="m4 4 16 16"/></svg>';
+      hide.onclick=e=>{e.stopPropagation();invalidatePlaybackQueue();hideTrack(kind,i);};
+      header.append(title,reorder,picker,hide);r.append(header,lane);
     } else r.append(title,lane);
     board.append(r);return lane;
   }
@@ -359,9 +425,14 @@ function timeline() {
   const kinds = new Set([...$('trackFilters').querySelectorAll(':checked')].map(x=>x.dataset.kind));
   const query = $('trackSearch').value.trim().toLowerCase();
   const allTracks=[...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]),...contacts.values()];
+  const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id)),knownKeys=new Set(allTrackKeys);
+  trackOrder=[...trackOrder.filter(key=>knownKeys.has(key)),...allTrackKeys.filter(key=>!trackOrder.includes(key))];
   const matching=allTracks.filter(t=>kinds.has(t.kind) && t.name.toLowerCase().includes(query));
-  const tracks=matching.filter(t=>!hiddenTracks.has(trackKey(t.kind,t.id)));
-  if(!tracks.length) board.append(element('p',matching.length?'All matching tracks are hidden. Use Show all to restore them.':'No tracks match the current filters.','muted'));
+  const tracks=matching.filter(t=>data.some(m=>m[0]===t.id) && !hiddenTracks.has(trackKey(t.kind,t.id))).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
+  if(!tracks.length) {
+    const hasMessages=matching.some(t=>data.some(m=>m[0]===t.id));
+    board.append(element('p',hasMessages?'All tracks with messages are hidden. Use Show all to restore them.':'No tracks have messages yet.','muted'));
+  }
   tracks.forEach(({name,id:i,kind}) => {
     const lane=row(kind==='channel'?name:`${kind==='dm'?'DM':'Room'} · ${name}`,i,kind);
     const bubbleWidth=Math.min(340,Math.max(0,window.innerWidth-170));
@@ -403,7 +474,7 @@ function timeline() {
       for(const clip of stackClips[stack]||[]) clip.style.top=`${stackTop}px`;
       stackTop+=stackHeights[stack]+8;
     }
-    lane.parentElement.style.minHeight=`${Math.max(160,stackTop+9)}px`;
+    lane.parentElement.style.minHeight=`${Math.max(160*trackHeightScale,stackTop+9)}px`;
   });
   board.scrollLeft=liveTrack?board.scrollWidth:left;
   board.scrollTop=top;
@@ -412,6 +483,8 @@ function timeline() {
   updatePlaybackMarkers();
   syncPlaybackControls();
   updateZoomLevel();
+  $('trackHeightLevel').textContent=`${trackHeightScale.toFixed(trackHeightScale%1?2:0)}×`;
+  $('trackHeightLevel').title=`Track height ${trackHeightScale}×; time scale unchanged`;
   updateTrackVisibilityControls();
   if(liveTrack) scheduleLiveFrame();
 }
@@ -462,6 +535,9 @@ function view(next) {
 }
 $('chatTab').onclick = () => view('chat');
 $('timelineTab').onclick = () => view('timeline');
+$('newChat').onclick = () => { if($('newChatTarget').value!=='') openConversation(Number($('newChatTarget').value)); $('draft').focus(); };
+$('timelineNewChat').onclick = () => { view('chat'); $('newChatTarget').focus(); };
+$('newChatTarget').onchange = () => { if($('newChatTarget').value!=='') openConversation(Number($('newChatTarget').value)); };
 $('search').oninput = sidebar;
 $('draft').oninput = () => { drafts[channel()] = $('draft').value; };
 $('composer').onsubmit = async e => {
@@ -485,7 +561,6 @@ $('nextMessage').onclick=()=>seekPlayback(1);
 $('setCue').onclick=setCuePoint;
 $('playToggle').onclick=togglePlayback;
 $('stopPlayback').onclick=stopPlayback;
-$('hideTrack').onclick=hideSelectedTrack;
 $('showAll').onclick=showAllTracks;
 $('controls').onclick = e => {
   const button=e.target.closest('button[data-op]');
@@ -506,23 +581,61 @@ $('controls').onclick = e => {
 };
 $('trackFilters').onchange = () => {invalidatePlaybackQueue();timeline();};
 $('trackSearch').oninput = () => {invalidatePlaybackQueue();timeline();};
+$('heightIn').onclick=()=>setTrackHeight(trackHeightScale+.25);
+$('heightOut').onclick=()=>setTrackHeight(trackHeightScale-.25);
+$('heightReset').onclick=()=>setTrackHeight(1);
 const board = $('board');
+function panTimelinePixels(deltaPixels,width) {
+  if(!Number.isFinite(deltaPixels) || !Number.isFinite(width) || width<=0 || !deltaPixels) return;
+  if(followLive || liveTrack) {followLive=false;liveTrack=false;liveLastSecond=-1;syncTrackingControls();}
+  start+=deltaPixels/width*span;
+  timeline();
+}
 board.addEventListener('wheel', e => {
   const lane=e.target.closest('.lane');
-  if(!lane || !e.deltaY || (!e.ctrlKey && !e.metaKey) || e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)) return;
+  if(!lane) return;
+  if((e.ctrlKey || e.metaKey) && e.deltaY && !e.shiftKey && Math.abs(e.deltaX)<=Math.abs(e.deltaY)) {
+    e.preventDefault();
+    const r=lane.getBoundingClientRect();
+    zoom(span*(e.deltaY<0?1/1.25:1.25),(e.clientX-r.left)/r.width);
+    timeline();return;
+  }
+  if(e.ctrlKey || e.metaKey) return;
+  const delta=e.shiftKey && e.deltaY ? e.deltaY : e.deltaX;
+  if(!delta) return;
   e.preventDefault();
-  const r=lane.getBoundingClientRect();
-  zoom(span*(e.deltaY<0?1/1.25:1.25),(e.clientX-r.left)/r.width);
-  timeline();
+  panTimelinePixels(delta,lane.clientWidth);
 }, {passive:false});
-let drag;
+let drag,reorderDrag;
 board.addEventListener('pointerdown', e => {
+  const handle=e.target.closest('.track-reorder');
+  if(handle && e.button===0 && !reorderDrag) {
+    const row=handle.closest('.row[data-track-key]');
+    if(!row) return;
+    e.preventDefault();
+    reorderDrag={id:e.pointerId,row,handle,startY:e.clientY,initial:[...board.querySelectorAll('.row[data-track-key]')].map(r=>r.dataset.trackKey),moved:false};
+    board.setPointerCapture(e.pointerId);return;
+  }
   const lane = e.target.closest('.lane');
-  if (!lane || e.target.closest('button') || e.button !== 0 || drag) return;
+  if (!lane || e.target.closest('button') || e.button !== 0 || drag || reorderDrag) return;
   drag = {id:e.pointerId, x:e.clientX, start, width:lane.clientWidth, channel:lane.dataset.channel, moved:false};
   board.setPointerCapture(e.pointerId);
 });
 board.addEventListener('pointermove', e => {
+  if(reorderDrag?.id===e.pointerId) {
+    if(!reorderDrag.moved && Math.abs(e.clientY-reorderDrag.startY)<5) return;
+    reorderDrag.moved=true;
+    const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.row[data-track-key]');
+    if(!target || target===reorderDrag.row) return;
+    const rect=target.getBoundingClientRect();
+    if(e.clientY<rect.top+rect.height/2) {
+      if(reorderDrag.row.nextElementSibling!==target) board.insertBefore(reorderDrag.row,target);
+    } else {
+      const after=target.nextElementSibling;
+      if(after!==reorderDrag.row) board.insertBefore(reorderDrag.row,after);
+    }
+    return;
+  }
   if (drag?.id !== e.pointerId) return;
   const delta = e.clientX - drag.x;
   if (!drag.moved && Math.abs(delta) < 5) return;
@@ -533,6 +646,15 @@ board.addEventListener('pointermove', e => {
   timeline();
 });
 function endDrag(e) {
+  if(reorderDrag?.id===e.pointerId) {
+    const state=reorderDrag;reorderDrag=undefined;board.classList.remove('reordering');
+    const current=[...board.querySelectorAll('.row[data-track-key]')].map(row=>row.dataset.trackKey);
+    if(e.type==='pointerup' && JSON.stringify(current)!==JSON.stringify(state.initial)) {
+      trackOrder=mergeVisibleTrackOrder(trackOrder,state.initial,current);persistTrackOrder();timeline();
+      board.querySelector(`.row[data-track-key="${state.row.dataset.trackKey}"] .track-reorder`)?.focus({preventScroll:true});
+    } else if(e.type!=='pointerup' && JSON.stringify(current)!==JSON.stringify(state.initial)) timeline();
+    return;
+  }
   if (drag?.id !== e.pointerId) return;
   if (e.type === 'pointerup' && !drag.moved && drag.channel !== undefined) selectTrack(Number(drag.channel));
   drag = undefined;

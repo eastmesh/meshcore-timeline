@@ -49,6 +49,10 @@ fn load_target(path:&std::path::Path)->Option<Target>{
     decode_target(&serde_json::from_slice(&bytes).ok()?)
 }
 
+fn startup_retry_target(paused:bool,disconnected:bool,retry_due:bool,pending:Option<&Target>,saved:Option<&Target>)->Option<Target>{
+    if !paused && disconnected && retry_due { pending.or(saved).cloned() } else { None }
+}
+
 fn valid_host(addr: SocketAddr, host: &str) -> bool {
     if !addr.ip().is_unspecified() { return host == addr.to_string(); }
     host.parse::<SocketAddr>().is_ok_and(|h| h.is_ipv4() && !h.ip().is_unspecified() && h.port() == addr.port())
@@ -66,6 +70,21 @@ fn reply(req: Request, status: u16, data: Value) { respond(req, status, "applica
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_ble_target_is_selected_for_startup_retry() {
+        let target=Target::Ble{id:"device-address".into(),name:"Companion".into(),pin:123456};
+        let saved=decode_target(&encode_target(&target));
+        assert_eq!(startup_retry_target(false,true,true,None,saved.as_ref()),Some(target));
+    }
+
+    #[test]
+    fn startup_retry_respects_pause_connection_and_retry_deadline() {
+        let target=Target::Tcp("127.0.0.1:4500".parse().unwrap());
+        assert_eq!(startup_retry_target(true,true,true,None,Some(&target)),None);
+        assert_eq!(startup_retry_target(false,false,true,None,Some(&target)),None);
+        assert_eq!(startup_retry_target(false,true,false,None,Some(&target)),None);
+    }
 
     #[test]
     fn wildcard_bind_accepts_numeric_hosts_on_its_port() {
@@ -126,8 +145,8 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
         if let Some(t)=pending.as_ref().filter(|_|app.connected() && app.me.is_some()) {
             if save_target(&profile,Some(t)).is_ok(){saved=pending.take();} else {pending=None; app.toast("Could not save companion connection".into());}
         }
-        if !paused && app.conn==Conn::Disconnected && std::time::Instant::now()>=retry {
-            if let Some(t)=pending.as_ref().or(saved.as_ref()){app.remotes.clear();app.connect(t.clone());retry=std::time::Instant::now()+Duration::from_secs(10);}
+        if let Some(t)=startup_retry_target(paused,app.conn==Conn::Disconnected,std::time::Instant::now()>=retry,pending.as_ref(),saved.as_ref()) {
+            app.remotes.clear();app.connect(t);retry=std::time::Instant::now()+Duration::from_secs(10);
         }
         if !app.connected() { room_pending.clear(); attempted.clear(); }
         else if let Some(me)=&app.me {
