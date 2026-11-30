@@ -3,10 +3,15 @@ const $ = id => document.getElementById(id);
 const channels = ['#public', '#eastmesh', '#ops'];
 const colors = ['#79bdf2', '#7cdbc2', '#f2b776'];
 const TRACK_COLOR_STORAGE = 'meshcore.timeline.track-colors.v1';
-let trackColorOverrides = {};
+const HIDDEN_TRACKS_STORAGE = 'meshcore.timeline.hidden-tracks.v1';
+let trackColorOverrides = {}, hiddenTracks = new Set();
 try {
   const saved=JSON.parse(localStorage.getItem(TRACK_COLOR_STORAGE)||'{}');
   if(saved && typeof saved==='object' && !Array.isArray(saved)) trackColorOverrides=saved;
+} catch {}
+try {
+  const saved=JSON.parse(localStorage.getItem(HIDDEN_TRACKS_STORAGE)||'[]');
+  if(Array.isArray(saved)) hiddenTracks=new Set(saved.filter(key=>typeof key==='string' && /^(channel|dm|room):[0-9]+$/.test(key)));
 } catch {}
 function trackKey(kind,id) { return `${kind}:${id}`; }
 function trackColor(kind,id) {
@@ -33,8 +38,35 @@ const element = (tag, text, cls) => { const el = document.createElement(tag); el
 let live = false, radioReady = false, byteLimit = 0;
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:false}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toISOString().slice(11,19);
 const tickLabel = (t,now=false) => now ? `NOW · ${clock(Date.now()/1000)}` : span>=86400 && live ? new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(t);
+function zoomLabel(seconds) {
+  if(seconds>=86400) return `${Math.round(seconds/3600)}h`;
+  if(seconds>=3600){const hours=seconds/3600;return `${Number.isInteger(hours)?hours:hours.toFixed(1)}h`;}
+  if(seconds>=60) return `${Math.round(seconds/60)}m`;
+  return `${Math.round(seconds)}s`;
+}
+function updateZoomLevel() {
+  $('zoomLevel').textContent=zoomLabel(span);
+  $('zoomLevel').title=`Visible time range: ${zoomLabel(span)}`;
+}
 let activeChannel = 0;
 const contacts = new Map();
+const trackKind = id => contacts.get(id)?.kind || 'channel';
+function persistHiddenTracks() {
+  try { localStorage.setItem(HIDDEN_TRACKS_STORAGE,JSON.stringify([...hiddenTracks].sort())); } catch {}
+}
+function updateTrackVisibilityControls() {
+  $('hideTrack').disabled=hiddenTracks.has(trackKey(trackKind(channel()),channel()));
+  $('showAll').disabled=!hiddenTracks.size && [...$('trackFilters').querySelectorAll('input[data-kind]')].every(input=>input.checked) && !$('trackSearch').value;
+}
+function hideSelectedTrack() {
+  hiddenTracks.add(trackKey(trackKind(channel()),channel()));
+  persistHiddenTracks();timeline();
+}
+function showAllTracks() {
+  hiddenTracks.clear();persistHiddenTracks();
+  for(const input of $('trackFilters').querySelectorAll('input[data-kind]')) input.checked=true;
+  $('trackSearch').value='';timeline();
+}
 
 const title = id => contacts.get(id)?.name || channels[id];
 const channel = () => activeChannel;
@@ -113,8 +145,11 @@ function newestTime(id) {
 }
 function syncTrackingControls() {
   $('followToggle').setAttribute('aria-pressed',String(followLive));
-  $('followToggle').textContent=followLive?'Following latest':'Follow latest';
+  $('followToggle').setAttribute('aria-label',followLive?'Pause following latest':'Follow latest');
+  $('followToggle').title=followLive?'Pause following latest':'Follow latest';
   $('liveToggle').setAttribute('aria-pressed',String(liveTrack));
+  $('liveToggle').setAttribute('aria-label',liveTrack?'Stop live edge tracking':'Start live edge tracking');
+  $('liveToggle').title=liveTrack?'Stop live edge tracking':'Live edge';
   $('board').classList.toggle('live-tracking',liveTrack);
   if(liveTrack) scheduleLiveFrame();
   else if(liveFrame){cancelAnimationFrame(liveFrame);liveFrame=0;}
@@ -218,9 +253,10 @@ function timeline() {
   }
   const kinds = new Set([...$('trackFilters').querySelectorAll(':checked')].map(x=>x.dataset.kind));
   const query = $('trackSearch').value.trim().toLowerCase();
-  const tracks = [...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]), ...contacts.values()]
-    .filter(t=>kinds.has(t.kind) && t.name.toLowerCase().includes(query));
-  if (!tracks.length) board.append(element('p','No tracks match the current filters.','muted'));
+  const allTracks=[...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]),...contacts.values()];
+  const matching=allTracks.filter(t=>kinds.has(t.kind) && t.name.toLowerCase().includes(query));
+  const tracks=matching.filter(t=>!hiddenTracks.has(trackKey(t.kind,t.id)));
+  if(!tracks.length) board.append(element('p',matching.length?'All matching tracks are hidden. Use Show all to restore them.':'No tracks match the current filters.','muted'));
   tracks.forEach(({name,id:i,kind}) => {
     const lane=row(kind==='channel'?name:`${kind==='dm'?'DM':'Room'} · ${name}`,i,kind);
     const bubbleWidth=Math.min(340,Math.max(0,window.innerWidth-170));
@@ -237,7 +273,7 @@ function timeline() {
       item.stack=stack;
     }
     const maxStack=Math.max(0,stackEnds.length-1);
-    lane.parentElement.style.minHeight=`${Math.max(128,129+maxStack*18)}px`;
+    lane.parentElement.style.minHeight=`${Math.max(160,159+maxStack*18)}px`;
     for(const {message:m,x,stack} of placed) {
       const b=element('button',`${m[2]} · ${m[3]}`,'clip');
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
@@ -256,6 +292,8 @@ function timeline() {
   board.scrollTop=top;
   if(followTargets.length) requestAnimationFrame(()=>followTargets.forEach(([el,target])=>{if(el.isConnected)el.style.left=target;}));
   updateMessageNav();
+  updateZoomLevel();
+  updateTrackVisibilityControls();
   if(liveTrack) scheduleLiveFrame();
 }
 function scheduleLiveFrame() {
@@ -325,8 +363,12 @@ $('followToggle').onclick=()=>setFollow(!followLive);
 $('liveToggle').onclick=()=>setLiveTrack(!liveTrack);
 $('previousMessage').onclick=()=>jumpMessage(-1);
 $('nextMessage').onclick=()=>jumpMessage(1);
+$('hideTrack').onclick=hideSelectedTrack;
+$('showAll').onclick=showAllTracks;
 $('controls').onclick = e => {
-  const op = e.target.dataset.op;
+  const button=e.target.closest('button[data-op]');
+  if(!button) return;
+  const op=button.dataset.op;
   if (op === 'in') zoom(span/1.5);
   if (op === 'out') zoom(span*1.5);
   if (op === 'earlier') {setFollow(false);start -= span/4;}
@@ -344,12 +386,12 @@ $('trackFilters').onchange = timeline;
 $('trackSearch').oninput = timeline;
 const board = $('board');
 board.addEventListener('wheel', e => {
-  const lane = e.target.closest('.lane');
-  if (!lane || !e.deltaY || e.shiftKey || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  const lane=e.target.closest('.lane');
+  if(!lane || !e.deltaY || (!e.ctrlKey && !e.metaKey) || e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)) return;
   e.preventDefault();
   setFollow(false);
-  const r = lane.getBoundingClientRect();
-  zoom(span * (e.deltaY < 0 ? 1/1.25 : 1.25), (e.clientX - r.left) / r.width);
+  const r=lane.getBoundingClientRect();
+  zoom(span*(e.deltaY<0?1/1.25:1.25),(e.clientX-r.left)/r.width);
   timeline();
 }, {passive:false});
 let drag;
