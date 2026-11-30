@@ -1,7 +1,6 @@
 #!/usr/bin/python3
 from pathlib import Path
 import gi
-import subprocess
 import webbrowser
 
 gi.require_version("Gtk", "3.0")
@@ -22,8 +21,7 @@ def main():
         item = Gtk.MenuItem(label=label)
         item.connect("activate", lambda _: action())
         menu.append(item)
-    add("Open MeshCore in browser", open_web)
-    add("Launch desktop client", lambda: subprocess.Popen([str(Path.home() / ".local/libexec/meshcore-web")]))
+    add("Open MeshCore web UI", open_web)
     add("Quit tray (keep service running)", Gtk.main_quit)
     menu.show_all()
     tray.set_menu(menu)

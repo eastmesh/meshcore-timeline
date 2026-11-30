@@ -7,7 +7,7 @@ let data = [
   [0,295,'Lee','Copy, receiving you clearly.'], [2,325,'Jo','Heading back to base.'],
   [1,470,'Lee','Heading up from the trailhead.'], [1,475,'Maya','I can see the southern track from here.'], [1,479,'Sam','Thanks, I’ll take the northern route.']
 ];
-let mode = 'chat', start = 0, span = 600, latest = 600, selected = null;
+let mode = 'chat', start = 0, span = 600, latest = 600, selected = null, followLive = true;
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
@@ -100,24 +100,38 @@ function syncComposer() {
   $('draft').value = drafts[channel()] || '';
   $('draft').disabled = $('composer').querySelector('button').disabled = live && !(radioReady && title(channel()) && (c?.kind!=='room' || c.joined));
 }
-function selectTrack(i) {
+function selectTrack(i, redraw=true) {
   if (activeChannel !== i) $('roomPassword').value='';
   activeChannel = i;
   $('timelineNotice').hidden=true;
+  if(followLive){const newest=newestTime(i);if(Number.isFinite(newest))start=newest-span*.82;}
   syncComposer();
   for (const label of $('board').querySelectorAll('button.name')) {
     const active = Number(label.dataset.channel) === i;
     label.setAttribute('aria-pressed', String(active));
     label.parentElement.classList.toggle('active', active);
   }
+  if (redraw && followLive) timeline();
+}
+function newestTime(id) {
+  let time=-Infinity;
+  for(const m of data) if(m[0]===id && Number.isFinite(m[1])) time=Math.max(time,m[1]);
+  return time;
+}
+function setFollow(enabled) {
+  followLive=enabled;
+  $('followToggle').setAttribute('aria-pressed',String(enabled));
+  $('followToggle').textContent=enabled?'Following latest':'Follow latest';
+  if(enabled) timeline();
 }
 function zoom(next, fraction = .5) {
+  setFollow(false);
   next = Math.max(20, Math.min(86400*7, next));
   start += (span - next) * fraction;
   span = next;
 }
 function inspect(group, message) {
-  selectTrack(group[0][0]);
+  selectTrack(group[0][0],false);
   const first = group[0][1], last = group.at(-1)[1];
   const target = message ? 90 : Math.max(30, (last - first) * 1.4);
   if (span > target) {
@@ -141,6 +155,10 @@ function read(group, message) {
 }
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
+  const oldPositions=new Map([...board.querySelectorAll('.clip[data-timeline-key],.tick[data-timeline-key]')].map(el=>[el.dataset.timelineKey,el.offsetLeft]));
+  const animateFollow=followLive;
+  if(followLive){const newest=newestTime(channel());if(Number.isFinite(newest))start=newest-span*.82;}
+  const followTargets=[];
   board.replaceChildren();
   function row(label, i) {
     const r = element('div','','row'), lane = element('div','','lane');
@@ -155,7 +173,12 @@ function timeline() {
     r.append(title,lane); board.append(r); return lane;
   }
   const ruler = row('Local time');
-  for(let i=0;i<5;i++) { const tick = element('time',(span>=86400 && live ? new Date((start+i*span/5)*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(start + i * span/5)),'tick'); tick.style.left = `${i*20}%`; ruler.append(tick); }
+  for(let i=0;i<5;i++) {
+    const tick=element('time',(span>=86400 && live ? new Date((start+i*span/5)*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(start+i*span/5)),'tick');
+    tick.dataset.timelineKey=`tick:${i}`; const target=`${i*20}%`, prev=oldPositions.get(tick.dataset.timelineKey);
+    if(animateFollow && prev!==undefined){tick.style.left=`${prev}px`;followTargets.push([tick,target]);}else tick.style.left=target;
+    ruler.append(tick);
+  }
   const kinds = new Set([...$('trackFilters').querySelectorAll(':checked')].map(x=>x.dataset.kind));
   const query = $('trackSearch').value.trim().toLowerCase();
   const tracks = [...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]), ...contacts.values()]
@@ -170,10 +193,12 @@ function timeline() {
     }
     for (const group of groups) {
       const m = group[0], b = element('button',group.length > 1 ? `${group.length} messages` : `${m[2]} · ${m[3]}`,'clip');
-      b.style.left = `${(m[1]-start)/span*100}%`;
       // Leave room for a legible hit target near the right edge without changing its time anchor.
       b.style.width = `min(16%, calc(100% - ${(m[1]-start)/span*100}%))`;
       b.messages = group;
+      b.dataset.timelineKey=`${i}:${group.map(m=>m[4] ?? `${m[1]}-${m[2]}-${m[3]}`).join(',')}`;
+      const target=`${(m[1]-start)/span*100}%`, previous=oldPositions.get(b.dataset.timelineKey);
+      if(animateFollow && previous!==undefined){b.style.left=`${previous}px`;followTargets.push([b,target]);}else b.style.left=target;
       b.title = group.length === 1 ? m[3] : `${group.length} nearby messages`;
       b.setAttribute('aria-current',String(group.includes(selected)));
       b.onclick = () => inspect(group,group.length === 1 ? m : null);
@@ -182,6 +207,7 @@ function timeline() {
   });
   board.scrollLeft = left;
   board.scrollTop = top;
+  if(followTargets.length) requestAnimationFrame(()=>followTargets.forEach(([el,target])=>{if(el.isConnected)el.style.left=target;}));
 }
 function view(next) {
   mode = next;
@@ -212,17 +238,18 @@ $('composer').onsubmit = async e => {
   if (atLatest) start = latest + span * .18 - span; drafts[channel()] = '';
   if (mode === 'chat') chat(); else { syncComposer(); timeline(); }
 };
+$('followToggle').onclick=()=>setFollow(!followLive);
 $('controls').onclick = e => {
   const op = e.target.dataset.op;
   if (op === 'in') zoom(span/1.5);
   if (op === 'out') zoom(span*1.5);
-  if (op === 'earlier') start -= span/4;
-  if (op === 'later') start += span/4;
+  if (op === 'earlier') {setFollow(false);start -= span/4;}
+  if (op === 'later') {setFollow(false);start += span/4;}
   if (op === 'day') zoom(86400);
   if (op === 'reset') {
     const time=data.reduce((t,m)=>m[0]===channel()?Math.max(t,m[1]):t,-Infinity);
     $('timelineNotice').hidden=Number.isFinite(time);
-    if(Number.isFinite(time)) start=time-span*.8;
+    if(Number.isFinite(time)) {setFollow(true);start=time-span*.82;}
     else $('timelineNotice').textContent='No messages in the selected conversation.';
   }
   if (op) timeline();
@@ -234,6 +261,7 @@ board.addEventListener('wheel', e => {
   const lane = e.target.closest('.lane');
   if (!lane || !e.deltaY || e.shiftKey || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   e.preventDefault();
+  setFollow(false);
   const r = lane.getBoundingClientRect();
   zoom(span * (e.deltaY < 0 ? 1/1.25 : 1.25), (e.clientX - r.left) / r.width);
   timeline();
@@ -250,6 +278,7 @@ board.addEventListener('pointermove', e => {
   const delta = e.clientX - drag.x;
   if (!drag.moved && Math.abs(delta) < 5) return;
   drag.moved = true;
+  if(followLive)setFollow(false);
   board.classList.add('dragging');
   start = drag.start - delta * span / drag.width;
   timeline();
@@ -293,10 +322,14 @@ async function refresh() {
     const state = await response.json();
     if (!live) { live=true; latest=Math.floor(Date.now()/1000); start=latest-span*.82; selected=null; $('reader').hidden=true; drafts.fill(''); }
     $('connection').textContent=state.connection;
+    $('connectionDetail').textContent=state.connection;
     $('forget').hidden=!state.remembered;
     radioReady=state.connection==='Connected' && !!state.radio;
     byteLimit=state.limit;
     $('radioSettings').hidden=!radioReady;
+    $('deviceSettings').hidden=!radioReady;
+    for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.disabled=!radioReady && tab.dataset.settingsTab!=='connection';
+    if(!radioReady) selectSettingsPage('connection');
     if (state.radio) {
       const r=state.radio;
       $('rf').textContent=`${r.frequency/1000} MHz · ${r.bandwidth/1000} kHz · SF${r.sf} · CR ${r.cr} · ${r.power} dBm`;
@@ -323,7 +356,7 @@ async function refresh() {
       if (!title(activeChannel)) activeChannel=state.channels[0]?.id ?? contacts.keys().next().value ?? 0;
       view(mode);
     } else syncComposer();
-  } catch(err) { if (live) { radioReady=false; syncComposer(); $('connection').textContent=err.message; } }
+  } catch(err) { if (live) { radioReady=false; syncComposer(); $('connection').textContent=err.message; $('connectionDetail').textContent=err.message; } }
   finally { refreshing=false; }
 }
 async function devices() {
@@ -336,11 +369,19 @@ async function devices() {
 }
 function transport() {
   const type=$('transport').value;
-  $('endpoint').hidden=type!=='tcp'; $('devices').hidden=type==='tcp'; $('pin').hidden=$('scan').hidden=type!=='ble';
+  $('endpointLabel').hidden=type!=='tcp'; $('devices').hidden=type==='tcp'; $('pinLabel').hidden=$('scan').hidden=type!=='ble';
   if (type!=='tcp') devices().catch(()=>{});
 }
+function selectSettingsPage(page) {
+  if(page!=='connection' && !radioReady) page='connection';
+  $('radio').dataset.page=page;
+  for(const section of $('radio').querySelectorAll('[data-settings-page]')) section.hidden=section.dataset.settingsPage!==page;
+  for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.setAttribute('aria-pressed',String(tab.dataset.settingsTab===page));
+}
+for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onclick=()=>selectSettingsPage(tab.dataset.settingsTab);
 $('transport').onchange=transport;
-$('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); };
+$('settingsClose').onclick=()=> $('radio').close();
+$('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); selectSettingsPage(radioReady?($('radio').dataset.page||'radio'):'connection'); };
 function command(id,op,fields=()=>({})) {
   $(id).onclick=async()=>{try{await action(op,fields());$('radioError').textContent='Request queued';await refresh();}catch(err){$('radioError').textContent=err.message;}};
 }

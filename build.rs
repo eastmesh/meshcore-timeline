@@ -35,12 +35,12 @@ BEGIN
     BLOCK "080904b0"
     BEGIN
       VALUE "CompanyName", "Simon Blandford"
-      VALUE "FileDescription", "Rust Desktop Client for MeshCore"
+      VALUE "FileDescription", "EastMesh MeshCore Web Client"
       VALUE "FileVersion", "{ver}"
       VALUE "InternalName", "meshcore-rust-client"
       VALUE "LegalCopyright", "Copyright (C) Simon Blandford. GNU GPL v3."
       VALUE "OriginalFilename", "meshcore-rust-client.exe"
-      VALUE "ProductName", "Rust Desktop Client for MeshCore"
+      VALUE "ProductName", "EastMesh MeshCore Web Client"
       VALUE "ProductVersion", "{ver}"
     END
   END

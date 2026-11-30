@@ -1,21 +1,14 @@
-//! Rust Desktop Client for MeshCore: a small, independent native app for MeshCore
-//! companion radios over USB serial or Bluetooth LE.
-
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+//! EastMesh MeshCore web client and companion-radio service.
 
 mod app;
-mod fonts;
 mod link;
 mod proto;
 mod store;
-mod timeline;
-mod timeline_layout;
-mod ui;
 mod util;
 mod web;
 
 /// User-visible application name. "MeshCore" is used only to say what the app works with.
-pub const APP_NAME: &str = "Rust Desktop Client for MeshCore";
+pub const APP_NAME: &str = "EastMesh MeshCore Web Client";
 /// Shown wherever the app is presented, so it is never mistaken for the official app.
 pub const DISCLAIMER: &str = "Independent open-source software, compatible with MeshCore radios. \
 Not affiliated with or endorsed by the MeshCore project.";
@@ -164,51 +157,36 @@ fn probe_cli(arg: &str, pin: u32) {
     std::thread::sleep(Duration::from_secs(2));
 }
 
-fn main() -> eframe::Result<()> {
+fn web_bind(args: &[String], env: Option<&str>) -> Result<std::net::SocketAddr, String> {
+    let explicit=args.iter().position(|a|a=="--web" || a=="--bind").and_then(|i|args.get(i+1)).map(String::as_str);
+    explicit.or(env).unwrap_or("0.0.0.0:8876").parse().map_err(|_|"Web bind must be an IPv4 IP:port, e.g. 0.0.0.0:8876".into())
+}
+
+#[cfg(test)]
+mod web_startup_tests {
+    use super::*;
+    #[test]
+    fn web_is_the_default_startup_and_bind_is_configurable() {
+        assert_eq!(web_bind(&[], None).unwrap().to_string(),"0.0.0.0:8876");
+        assert_eq!(web_bind(&[],Some("127.0.0.1:9000")).unwrap().to_string(),"127.0.0.1:9000");
+        assert_eq!(web_bind(&["--web".into(),"127.0.0.1:8000".into()],None).unwrap().to_string(),"127.0.0.1:8000");
+        assert!(web_bind(&["--bind".into(),"not-an-address".into()],None).is_err());
+    }
+}
+
+fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if let Some(i) = args.iter().position(|a| a == "--web") {
-        let result = args.get(i+1).and_then(|s|s.parse().ok()).ok_or("Usage: --web IP:port".to_owned()).and_then(web::run);
-        if let Err(e) = result { eprintln!("{e}"); std::process::exit(1); }
-        return Ok(());
+    if args.iter().any(|a|a=="--help" || a=="-h") {
+        println!("MeshCore web client\nUsage: meshcore-rust-client [--web|--bind IPv4:PORT] [--scan | --probe DEVICE]\nDefault bind: MESHCORE_BIND or 0.0.0.0:8876");
+        return;
     }
-    // `--check-fonts <text>`: report which system fonts would be loaded to draw <text>.
-    if let Some(i) = args.iter().position(|a| a == "--check-fonts") {
-        let ctx = eframe::egui::Context::default();
-        let mut f = fonts::Fonts::install(&ctx);
-        let text = args.get(i + 1).cloned().unwrap_or_default();
-        f.ensure(&ctx, [text.as_str()]);
-        for name in f.loaded_names() {
-            println!("loaded {name}");
-        }
-        for c in text.chars().filter(|c| !c.is_whitespace() && !f.can_draw(*c)) {
-            println!("cannot draw {c:?} (U+{:04X})", c as u32);
-        }
-        return Ok(());
+    if args.iter().any(|a|a=="--scan") { scan_cli(); return; }
+    if let Some(i)=args.iter().position(|a|a=="--probe") {
+        let pin=args.get(i+2).and_then(|p|p.parse().ok()).unwrap_or(123456);
+        probe_cli(args.get(i+1).map(String::as_str).unwrap_or(""),pin); return;
     }
-    if args.iter().any(|a| a == "--scan") {
-        scan_cli();
-        return Ok(());
+    match web_bind(&args,std::env::var("MESHCORE_BIND").ok().as_deref()).and_then(web::run) {
+        Ok(())=>{},
+        Err(e)=>{eprintln!("MeshCore web client failed: {e}");std::process::exit(1);}
     }
-    if let Some(i) = args.iter().position(|a| a == "--probe") {
-        let pin = args.get(i + 2).and_then(|p| p.parse().ok()).unwrap_or(123456);
-        probe_cli(args.get(i + 1).map(String::as_str).unwrap_or(""), pin);
-        return Ok(());
-    }
-    let mut opts = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title(APP_NAME)
-            // Must match the .desktop file / Flatpak ID so desktops show the right icon.
-            .with_app_id("io.github.sblandford.MeshCoreClient")
-            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icons/meshcore-256.png")).unwrap_or_default())
-            .with_inner_size([1000.0, 680.0])
-            .with_min_inner_size([640.0, 420.0]),
-        ..Default::default()
-    };
-    // egui repaints only on demand, so vsync buys nothing here; it also makes the
-    // GL swap block forever on some Wayland compositors (seen on KDE Plasma).
-    opts.glow_options.vsync = false;
-    if args.iter().any(|a| a == "--timeline-demo") {
-        return eframe::run_native("MeshCore Timeline Demo", opts, Box::new(|cc| Ok(Box::new(timeline::Demo::new(cc)))));
-    }
-    eframe::run_native(APP_NAME, opts, Box::new(|cc| Ok(Box::new(ui::Gui::new(cc)))))
 }

@@ -118,6 +118,7 @@ pub const PUSH_BINARY_RESPONSE: u8 = 0x8C;
 
 pub const TXT_PLAIN: u8 = 0;
 pub const TXT_CLI_DATA: u8 = 1;
+pub const MAX_TEXT_LEN: usize = 150;
 pub const TXT_SIGNED_PLAIN: u8 = 2;
 
 pub const ADV_CHAT: u8 = 1;

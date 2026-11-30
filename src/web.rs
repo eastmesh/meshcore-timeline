@@ -183,7 +183,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         Some(json!({"id":id,"kind":kind,"name":app.chat_title(&key),"unread":chat.map_or(0,|c|c.unread),"messages":messages,"joined":remote.and_then(|r|r.logged_in).is_some(),"busy":remote.and_then(|r|r.busy),"login_error":remote.and_then(|r|r.login_error.as_deref())}))
                     }).collect();
                     let radio = app.me.as_ref().map(|m| json!({"name":m.name,"frequency":m.freq_khz,"bandwidth":m.bw_hz,"sf":m.sf,"cr":m.cr,"power":m.tx_power,"maxPower":m.max_tx_power,"lat":m.lat,"lon":m.lon,"repeat":app.device.as_ref().and_then(|d| d.repeat),"clock":app.device_clock.map(|(t,_)|t)}));
-                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channels":channels,"contacts":contacts,"radio":radio,"remembered":saved.is_some(),"limit":crate::ui::MAX_TEXT.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
+                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channels":channels,"contacts":contacts,"radio":radio,"remembered":saved.is_some(),"limit":crate::proto::MAX_TEXT_LEN.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
                 }
                 "/api/settings" if app.connected() => {
                     let device = app.device.as_ref();
@@ -248,7 +248,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                     else { return Err("Invalid room password"); }
                     return Ok(());
                 }
-                let mut limit=crate::ui::MAX_TEXT;
+                let mut limit=crate::proto::MAX_TEXT_LEN;
                 match key {
                     ChatKey::Channel(secret) => {
                         if !app.channels.iter().any(|c|c.secret==secret) {return Err("Channel unavailable");}

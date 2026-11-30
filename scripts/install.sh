@@ -23,7 +23,7 @@ fi
 validate_bind "$bind"
 if ((deps)); then
  step 'Installing Debian/Ubuntu system dependencies (sudo)'
- packages=(build-essential ca-certificates curl git python3 systemd xdg-utils libgl1 libegl1 libxkbcommon-x11-0 libwayland-client0 bluez)
+ packages=(build-essential ca-certificates curl git python3 systemd xdg-utils bluez)
  if ((tray)); then packages+=(python3-gi gir1.2-ayatanaappindicator3-0.1 gir1.2-gtk-3.0); fi
  sudo apt-get update
  sudo apt-get install -y --no-install-recommends "${packages[@]}"

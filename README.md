@@ -1,10 +1,12 @@
-# EastMesh MeshCore Timeline
+# EastMesh MeshCore Web Client
 
-A MeshCore companion client with classic Chat and a DAW-inspired channel Timeline, available as a native desktop app or a browser UI hosted on your LAN. Based on [sblandford/meshcore-rust-client](https://github.com/sblandford/meshcore-rust-client), with upstream history and its [GPL-3.0 license](LICENSE) retained. This is not an official MeshCore app.
+A **web-only** MeshCore companion client and host service. Open it in any browser on the host or trusted LAN. Chat and the DAW-inspired conversation timeline share one live companion backend and one composer. Supports USB serial, Bluetooth LE, and TCP companions, subject to host OS and firmware support.
+
+Based on [sblandford/meshcore-rust-client](https://github.com/sblandford/meshcore-rust-client). Upstream history and the [GPL-3.0-only license](LICENSE) are retained. This is independent software, not an official MeshCore app.
 
 ## Screenshots
 
-These screenshots show sample traffic, not live radio messages.
+These screenshots show sample traffic, not messages from a live radio.
 
 ### Browser Timeline
 
@@ -12,40 +14,40 @@ These screenshots show sample traffic, not live radio messages.
 
 ### Browser Chat
 
-![Browser Chat with the channel sidebar and a conversation open](docs/screenshots/web-chat.png)
+![Browser Chat with the conversation list and an open conversation](docs/screenshots/web-chat.png)
 
-### Native desktop Timeline
+## Features
 
-![Native desktop Timeline showing three sample channels on a shared ruler](docs/screenshots/desktop-timeline.png)
+- Chat for channels, direct messages, and room servers, including room login and delivery status for outgoing DMs.
+- Timeline tracks for channels, rooms, and DMs, with independent type filters, name search, wheel zoom, drag-to-pan, 24-hour zoom, and latest-message navigation.
+- Companion settings for RF, node preferences, channels, diagnostics, and firmware-supported advanced controls.
+- Saved companion profiles with reconnect after service restart; saved room login after the room confirms authentication.
 
-## What it does
+## Linux installation
 
-- **Chat:** browse channels, direct messages, and room servers. The browser’s **Open conversation** picker lists DMs and rooms from the companion’s contacts. Log into a room before posting.
-- **Timeline:** click a channel lane to set the destination, wheel to zoom, drag to pan, and use the vertical scrollbar to browse tracks. Click a message to zoom in and read it. The Timeline plots the original message time when available.
-- **Companion:** connect using USB serial, Bluetooth LE, or TCP. Available radio and device settings depend on firmware. The web service remembers a successful connection and reconnects after restart.
-
-## Install and update on Linux
-
-The scripts target Debian and Ubuntu-family systems, including Linux Mint 22.x. Run as the user who should own the service, not as root.
+The installer supports Debian/Ubuntu-family Linux, including Linux Mint. Run as the user who should own the service—not as root:
 
 ```sh
 git clone https://github.com/eastmesh/meshcore-timeline.git
 cd meshcore-timeline
 ./scripts/install.sh
-./scripts/update.sh
 ```
 
-Fresh installs bind to `0.0.0.0:8876` (all IPv4 interfaces). Open `http://127.0.0.1:8876/` on the host or use the host’s numeric IPv4 address from another device. Use `./scripts/install.sh --bind 127.0.0.1:8876` for local-only access. Existing installs keep their configured bind address. The service starts at boot. On desktops with AppIndicator support, **MeshCore Timeline Tray** starts at graphical login and opens the browser or desktop app. Use `--no-tray` on a headless server.
-
-> **Trusted networks only.** The web client has no login or TLS. Anyone who can reach it can read messages, transmit, change radio settings, and request private-key export. Do not expose it to the internet or untrusted networks.
+Fresh installs bind to **`0.0.0.0:8876`** so other LAN devices can reach the page. On the host, open `http://127.0.0.1:8876/`; elsewhere, use the host’s LAN IP. For local-only access, pass `--bind 127.0.0.1:8876`. The service starts at boot; updates use `./scripts/update.sh`. On supported graphical desktops, the optional tray launcher opens the web UI.
 
 ## Run from source
 
 ```sh
-cargo run --locked                         # Native Chat and Timeline
-cargo run --locked -- --timeline-demo       # Native Timeline with sample data
-cargo run --locked -- --web 127.0.0.1:8876  # Browser UI
+cargo run --locked                          # Start the web service
+cargo run --locked -- --bind 127.0.0.1:8876 # Bind only to loopback
+cargo run --locked -- --help                # Options and diagnostics
 cargo test --locked
 ```
 
-See [service setup and update notes](EASTMESH.md), [upstream desktop documentation](UPSTREAM.md), and [third-party notices](THIRD-PARTY-NOTICES.txt).
+The default listener is all IPv4 interfaces at port 8876. Set `MESHCORE_BIND` or use `--bind IP:PORT` to choose another address. The browser can connect to a companion attached to the host; a browser on a different device does not directly access its local USB or Bluetooth radios.
+
+## Security
+
+The web UI has **no login and no TLS**. Anyone who can reach it may read messages, transmit through the companion, change radio settings, and access sensitive identity functions. Keep it on a trusted network; do not expose it to the public internet.
+
+See [INSTALL.md](INSTALL.md) for setup and [EASTMESH.md](EASTMESH.md) for service details. Upstream client notes are retained in [UPSTREAM.md](UPSTREAM.md).
