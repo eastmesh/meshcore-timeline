@@ -94,8 +94,7 @@ function syncComposer() {
   $('roomLeave').hidden=!c?.joined;
   $('roomJoin').disabled=!radioReady || !!c?.busy;
   $('roomLeave').disabled=!radioReady;
-  if (room && c.busy) $('roomStatus').textContent=c.busy;
-  else if (room && c.joined) $('roomStatus').textContent='Logged in';
+  if (room) $('roomStatus').textContent=radioReady ? (c.busy || (c.joined ? 'Logged in' : c.login_error || 'Not logged in')) : 'Companion disconnected';
   $('destination').textContent = title(channel()) || 'No conversation';
   $('draft').value = drafts[channel()] || '';
   $('draft').disabled = $('composer').querySelector('button').disabled = live && !(radioReady && title(channel()) && (c?.kind!=='room' || c.joined));

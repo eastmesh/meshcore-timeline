@@ -140,7 +140,9 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         let mut next=room_credentials.clone();next.insert(pending_slot.clone(),json!(password));
                         if next==room_credentials || save_json(&room_file,&json!(next)).is_ok(){room_credentials=next;} else {app.toast("Could not remember room login".into());}
                         room_pending.remove(&pk);
-                    } else if app.remotes.get(&pk).is_some_and(|r|r.busy.is_none()) || std::time::Instant::now()>=*deadline {room_pending.remove(&pk);app.remote(pk).busy=None;}
+                    } else if app.remotes.get(&pk).is_some_and(|r|r.busy.is_none()) || std::time::Instant::now()>=*deadline {
+                        room_pending.remove(&pk);
+                    }
                 }
                 if let Some(pass)=room_credentials.get(&slot).and_then(Value::as_str).filter(|p|p.len()<=100 && !p.contains('\0')) {
                     if attempted.insert(pk) { room_pending.insert(pk,(slot,pass.into(),std::time::Instant::now()+Duration::from_secs(120))); app.login(pk,pass); }
@@ -178,7 +180,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         let chat = app.chats.get(&key);
                         let messages: Vec<_> = chat.into_iter().flat_map(|c| c.msgs.iter().rev().take(250)).map(|m| web_message(id,m)).collect();
                         let remote = app.remotes.get(&c.pubkey);
-                        Some(json!({"id":id,"kind":kind,"name":app.chat_title(&key),"unread":chat.map_or(0,|c|c.unread),"messages":messages,"joined":remote.and_then(|r|r.logged_in).is_some(),"busy":remote.and_then(|r|r.busy)}))
+                        Some(json!({"id":id,"kind":kind,"name":app.chat_title(&key),"unread":chat.map_or(0,|c|c.unread),"messages":messages,"joined":remote.and_then(|r|r.logged_in).is_some(),"busy":remote.and_then(|r|r.busy),"login_error":remote.and_then(|r|r.login_error.as_deref())}))
                     }).collect();
                     let radio = app.me.as_ref().map(|m| json!({"name":m.name,"frequency":m.freq_khz,"bandwidth":m.bw_hz,"sf":m.sf,"cr":m.cr,"power":m.tx_power,"maxPower":m.max_tx_power,"lat":m.lat,"lon":m.lon,"repeat":app.device.as_ref().and_then(|d| d.repeat),"clock":app.device_clock.map(|(t,_)|t)}));
                     json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channels":channels,"contacts":contacts,"radio":radio,"remembered":saved.is_some(),"limit":crate::ui::MAX_TEXT.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})

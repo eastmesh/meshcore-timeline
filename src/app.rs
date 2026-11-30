@@ -70,6 +70,8 @@ pub struct Channel {
 pub struct Remote {
     pub logged_in: Option<bool>,
     pub busy: Option<&'static str>,
+    login_deadline: Option<Instant>,
+    pub login_error: Option<String>,
     pub status: Vec<(String, String)>,
     pub status_at: u64,
     pub telemetry: Vec<(String, String)>,
@@ -80,6 +82,16 @@ pub struct Remote {
     pub neighbours: Option<(u16, Vec<proto::Neighbour>, u64)>,
     pub owner: Option<String>,
     pub advert_path: Option<String>,
+}
+
+impl Remote {
+    fn expire_login(&mut self, now: Instant) {
+        if self.login_deadline.is_some_and(|deadline| now >= deadline) {
+            self.login_deadline = None;
+            self.busy = None;
+            self.login_error = Some("No reply from the room server. Check reachability and try again.".into());
+        }
+    }
 }
 
 /// Kinds of binary request sent to repeaters.
@@ -377,6 +389,7 @@ impl App {
             }
         }
         self.check_acks();
+        for r in self.remotes.values_mut() { r.expire_login(Instant::now()); }
         if self.connected() && self.last_poll.elapsed() > Duration::from_secs(60) {
             self.last_poll = Instant::now();
             self.push(proto::simple(proto::CMD_GET_BATT_AND_STORAGE), Expect::Batt);
@@ -508,8 +521,10 @@ impl App {
                 }
             }
             (Expect::ChannelMsg(key, id), Frame::Ok) => self.set_status(key, id, Status::Sent),
-            (Expect::Login(pk), Frame::Sent { .. }) => {
-                self.remote(pk).busy = Some("Logging in…");
+            (Expect::Login(pk), Frame::Sent { timeout_ms, .. }) => {
+                let remote = self.remote(pk);
+                remote.busy = Some("Logging in…");
+                remote.login_deadline = Some(Instant::now() + Duration::from_millis(u64::from(timeout_ms).max(5_000) + 2_000));
             }
             (Expect::Remote(pk, what), Frame::Sent { .. }) => {
                 self.remote(pk).busy = Some(what);
@@ -579,7 +594,13 @@ impl App {
             Expect::AutoAdd | Expect::Tuning | Expect::Scope | Expect::CustomVars | Expect::RepeatFreqs | Expect::DeviceTime | Expect::OneContact | Expect::DeviceRefresh => {}
             Expect::AdvertPath(pk) => self.remote(pk).advert_path = None,
             Expect::Cli => self.toast(format!("Command failed: {why} (the local console needs firmware v1.18 or later)")),
-            Expect::Login(pk) | Expect::Remote(pk, _) | Expect::Trace(pk) | Expect::Binary(pk, _) => {
+            Expect::Login(pk) => {
+                let remote = self.remote(pk);
+                remote.busy = None;
+                remote.login_deadline = None;
+                remote.login_error = Some(format!("Companion could not start login: {why}"));
+            }
+            Expect::Remote(pk, _) | Expect::Trace(pk) | Expect::Binary(pk, _) => {
                 self.remote(pk).busy = None;
                 self.toast(format!("Request failed: {why}"));
             }
@@ -641,6 +662,8 @@ impl App {
                 if let Some(pk) = self.contact_by_prefix(&prefix).map(|c| c.pubkey) {
                     let r = self.remote(pk);
                     r.logged_in = Some(admin);
+                    r.login_deadline = None;
+                    r.login_error = None;
                     r.busy = None;
                     let name = self.name_of(&pk);
                     self.toast(format!("Logged in to {name}{}", if admin { " (admin)" } else { "" }));
@@ -650,6 +673,8 @@ impl App {
                 if let Some(pk) = self.contact_by_prefix(&prefix).map(|c| c.pubkey) {
                     let r = self.remote(pk);
                     r.logged_in = None;
+                    r.login_deadline = None;
+                    r.login_error = Some("Room server rejected login. Check the room password.".into());
                     r.busy = None;
                     self.toast("Login failed – wrong password?".into());
                 }
@@ -950,12 +975,18 @@ impl App {
     }
 
     pub fn login(&mut self, pk: [u8; 32], password: &str) {
-        self.remote(pk).busy = Some("Logging in…");
+        let remote = self.remote(pk);
+        remote.busy = Some("Logging in…");
+        remote.login_error = None;
         self.push(proto::login(&pk, password), Expect::Login(pk));
     }
 
     pub fn logout(&mut self, pk: [u8; 32]) {
-        self.remote(pk).logged_in = None;
+        let remote = self.remote(pk);
+        remote.logged_in = None;
+        remote.login_deadline = None;
+        remote.login_error = None;
+        remote.busy = None;
         self.push(proto::with_key(proto::CMD_LOGOUT, &pk), Expect::Quiet);
     }
 
@@ -1450,6 +1481,16 @@ pub fn describe_packet(raw: &[u8]) -> String {
     let off = if h & 3 == 0 || h & 3 == 3 { 5 } else { 1 };
     let hops = raw.get(off).map(|&p| p & 63).unwrap_or(0);
     format!("{kind:<9} {route:<8} {hops} hop(s)")
+}
+
+#[cfg(test)]
+#[test]
+fn room_login_without_reply_clears_busy_and_reports_timeout() {
+    let now = Instant::now();
+    let mut remote = Remote { busy: Some("Logging in…"), login_deadline: Some(now), ..Default::default() };
+    remote.expire_login(now);
+    assert_eq!(remote.busy, None);
+    assert_eq!(remote.login_error.as_deref(), Some("No reply from the room server. Check reachability and try again."));
 }
 
 #[cfg(test)]
