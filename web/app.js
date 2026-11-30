@@ -267,7 +267,11 @@ function zoom(next, fraction = .5) {
   followLive=false;
   syncTrackingControls();
   next = Math.max(20, Math.min(86400*7, next));
-  start += (span - next) * fraction;
+  if(Number.isFinite(playheadTime)) {
+    const position=(playheadTime-start)/span;
+    fraction=position>=0 && position<=1 ? position : .5;
+    start=playheadTime-next*fraction;
+  } else start += (span - next) * fraction;
   span = next;
 }
 function messagesForActiveTrack() {
