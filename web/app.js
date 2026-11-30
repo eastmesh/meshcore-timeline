@@ -45,6 +45,7 @@ let data = [
 ];
 let mode = 'chat', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1;
 let cueTime=null, cueMessageKey=null, playheadTime=null, playbackRunning=false, playbackQueue=[], playbackIndex=-1, playbackTimer=0;
+let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0;
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
@@ -291,6 +292,12 @@ function jumpMessage(direction) {
   if(targetIndex<0 || targetIndex>=messages.length) return;
   inspect([messages[targetIndex]],messages[targetIndex]);
 }
+function setRulerPosition(time) {
+  if(playbackRunning) pausePlayback();
+  followLive=false;liveTrack=false;syncTrackingControls();
+  cueTime=time;cueMessageKey=null;playheadTime=time;selected=null;playbackQueue=[];playbackIndex=-1;
+  $('reader').hidden=true;$('timelineNotice').hidden=true;timeline();
+}
 function setCuePoint() {
   if(playbackRunning) pausePlayback();
   const keys=visibleTrackKeys();
@@ -324,6 +331,23 @@ function advancePlayback() {
   }
   playbackIndex=next;showPlaybackMessage(playbackQueue[playbackIndex]);
 }
+function tickTimedPlayback(now=performance.now()) {
+  if(!playbackRunning || playbackSpeed==='jump') return;
+  playheadTime=playbackClockTime+(now-playbackClockAt)/1000*Number(playbackSpeed);
+  let latestMessage=null;
+  while(playbackIndex+1<playbackQueue.length && playbackQueue[playbackIndex+1][1]<=playheadTime) latestMessage=playbackQueue[++playbackIndex];
+  const last=playbackQueue.at(-1);
+  if(last && playheadTime>=last[1]) playheadTime=last[1];
+  if(playheadTime<start || playheadTime>=start+span) {start=playheadTime-span*.2;timeline();}
+  if(latestMessage){selected=latestMessage;read([latestMessage],latestMessage);}
+  updatePlaybackMarkers();
+  if(last && playheadTime>=last[1]) {pausePlayback();$('timelineNotice').textContent='Playback reached the last visible message.';$('timelineNotice').hidden=false;}
+}
+function startPlaybackTimer() {
+  if(playbackTimer) clearInterval(playbackTimer);
+  playbackClockTime=playheadTime;playbackClockAt=performance.now();
+  playbackTimer=window.setInterval(playbackSpeed==='jump'?advancePlayback:tickTimedPlayback,playbackSpeed==='jump'?2500:50);
+}
 function togglePlayback() {
   if(playbackRunning){pausePlayback();return;}
   if(!Number.isFinite(cueTime)) setCuePoint();
@@ -332,14 +356,19 @@ function togglePlayback() {
   if(!playbackQueue.length) {
     $('timelineNotice').textContent='No visible messages at or after the cue point.';$('timelineNotice').hidden=false;return;
   }
-  if(playbackIndex<0 || playbackIndex>=playbackQueue.length-1) {
-    playbackIndex=cueMessageKey?playbackQueue.findIndex(m=>messageKey(m)===cueMessageKey):-1;
-    if(playbackIndex<0) playbackIndex=playbackQueue.findIndex(m=>m[1]>=cueTime);
+  if(playbackSpeed==='jump') {
+    if(playbackIndex<0 || playbackIndex>=playbackQueue.length-1) {
+      playbackIndex=cueMessageKey?playbackQueue.findIndex(m=>messageKey(m)===cueMessageKey):-1;
+      if(playbackIndex<0) playbackIndex=playbackQueue.findIndex(m=>m[1]>=cueTime);
+    }
+    if(playbackIndex<0){$('timelineNotice').textContent='No visible messages at or after the cue point.';$('timelineNotice').hidden=false;return;}
+    showPlaybackMessage(playbackQueue[playbackIndex]);
+  } else {
+    if(!Number.isFinite(playheadTime) || (playbackIndex>=playbackQueue.length-1 && playheadTime>=playbackQueue.at(-1)[1])) {playheadTime=cueTime;playbackIndex=-1;}
   }
-  if(playbackIndex<0){$('timelineNotice').textContent='No visible messages at or after the cue point.';$('timelineNotice').hidden=false;return;}
-  showPlaybackMessage(playbackQueue[playbackIndex]);
   playbackRunning=true;syncPlaybackControls();
-  playbackTimer=window.setInterval(advancePlayback,2500);
+  startPlaybackTimer();
+  if(playbackSpeed!=='jump') tickTimedPlayback(playbackClockAt);
 }
 function stopPlayback() {
   if(playbackTimer){clearInterval(playbackTimer);playbackTimer=0;}
@@ -351,7 +380,9 @@ function seekPlayback(direction) {
   if(playbackQueue.length && playbackIndex>=0) {
     const target=playbackIndex+direction;
     if(target<0 || target>=playbackQueue.length) return;
-    playbackIndex=target;showPlaybackMessage(playbackQueue[target]);return;
+    playbackIndex=target;showPlaybackMessage(playbackQueue[target]);
+    if(playbackRunning && playbackSpeed!=='jump') {playbackClockTime=playheadTime;playbackClockAt=performance.now();}
+    return;
   }
   jumpMessage(direction);
 }
@@ -383,6 +414,7 @@ function read(group, message) {
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
   const oldPositions=new Map([...board.querySelectorAll('.clip[data-timeline-key],.tick[data-timeline-key]')].map(el=>[el.dataset.timelineKey,el.offsetLeft]));
+  const previousStart=start, previousSpan=span, hadTimeline=!!board.querySelector('.row[data-track-key]');
   const animateFollow=followLive && !liveTrack;
   if(liveTrack) start=Date.now()/1000-span;
   else if(followLive){const newest=newestTime(channel());if(Number.isFinite(newest))start=newest-span*.82;}
@@ -423,6 +455,7 @@ function timeline() {
     board.append(r);return lane;
   }
   const ruler = row('Local time');
+  ruler.title='Click to set playback position';
   for(let i=0;i<=5;i++) {
     const time=start+i*span/5;
     const tick=element('time',tickLabel(time,liveTrack && i===5),'tick');
@@ -449,10 +482,10 @@ function timeline() {
     lane.parentElement.style.minHeight=`${rowHeight}px`;
     lane.style.setProperty('--track-row-height',`${rowHeight}px`);
     const bubbleWidth=Math.min(340,Math.max(0,window.innerWidth-170));
-    const messages=data.filter(m=>m[0]===i && m[1]>=start && m[1]<start+span).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
+    const messages=data.filter(m=>m[0]===i && m[1]>=start-(bubbleWidth/lane.clientWidth)*span && m[1]<start+span).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
     const placed=messages.map(message=>{
       const x=(message[1]-start)/span*lane.clientWidth;
-      const left=x+bubbleWidth>lane.clientWidth?x-bubbleWidth:x;
+      const left=x;
       return {message,x,left,right:left+bubbleWidth};
     }).sort((a,b)=>a.left-b.left || a.message[1]-b.message[1] || (a.message[4]??0)-(b.message[4]??0));
     const stackEnds=[];
@@ -467,12 +500,14 @@ function timeline() {
       const b=element('button',`${m[2]} · ${m[3]}`,'clip');
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
       b.style.top='9px';b.style.zIndex=String(m===selected?10000:20+stack);
-      b.classList.toggle('bubble-left',x+bubbleWidth>lane.clientWidth);
       b.messages=[m];b.visibleMessages=[m];
       b.dataset.timelineKey=`${i}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
       b.dataset.stack=String(stack);
       const previous=oldPositions.get(b.dataset.timelineKey);
-      if(animateFollow && previous!==undefined){b.style.left=`${previous}px`;followTargets.push([b,`${(m[1]-start)/span*100}%`]);}
+      if(animateFollow && hadTimeline && previousSpan===span && (previous!==undefined || start!==previousStart)) {
+        b.style.left=`${previous!==undefined?previous:(m[1]-previousStart)/previousSpan*lane.clientWidth}px`;
+        followTargets.push([b,`${(m[1]-start)/span*100}%`]);
+      }
       b.title=m[3];b.setAttribute('aria-current',String(m===selected));
       b.onclick=()=>{
         for(const clip of lane.querySelectorAll('.clip')) clip.style.zIndex=String(20+Number(clip.dataset.stack||0));
@@ -494,7 +529,10 @@ function timeline() {
   });
   board.scrollLeft=liveTrack?board.scrollWidth:left;
   board.scrollTop=top;
-  if(followTargets.length) requestAnimationFrame(()=>followTargets.forEach(([el,target])=>{if(el.isConnected)el.style.left=target;}));
+  if(followTargets.length) {
+    void board.offsetWidth;
+    requestAnimationFrame(()=>followTargets.forEach(([el,target])=>{if(el.isConnected)el.style.left=target;}));
+  }
   updateMessageNav();
   updatePlaybackMarkers();
   syncPlaybackControls();
@@ -516,13 +554,12 @@ function updateLiveFrame() {
   for(const lane of board.querySelectorAll('.lane')) {
     const width=lane.clientWidth;
     for(const clip of lane.querySelectorAll('.clip')) {
-      const visible=clip.messages.filter(m=>m[1]>=start && m[1]<now);
+      const visible=clip.messages.filter(m=>m[1]>=start-clip.offsetWidth/width*span && m[1]<now);
       clip.hidden=!visible.length;
       clip.visibleMessages=visible;
       if(!visible.length) continue;
       const message=visible[0],x=(message[1]-start)/span*width;
       clip.style.left=`${x}px`;
-      clip.classList.toggle('bubble-left',x+clip.offsetWidth>width);
       clip.textContent=`${message[2]} · ${message[3]}`;
       clip.title=message[3];
     }
@@ -558,6 +595,8 @@ $('search').oninput = sidebar;
 $('draft').oninput = () => { drafts[channel()] = $('draft').value; };
 $('composer').onsubmit = async e => {
   e.preventDefault(); const text = (drafts[channel()] || '').trim(); if (!text) return;
+  const draft=$('draft');
+  if(!$('draft').disabled) draft.focus({preventScroll:true});
   if (live) {
     const ch = channel();
     if (new TextEncoder().encode(text).length > (contacts.has(ch)?150:byteLimit)) { $('demoNotice').textContent = `Message exceeds ${byteLimit} UTF-8 bytes`; return; }
@@ -576,6 +615,11 @@ $('previousMessage').onclick=()=>seekPlayback(-1);
 $('nextMessage').onclick=()=>seekPlayback(1);
 $('setCue').onclick=setCuePoint;
 $('playToggle').onclick=togglePlayback;
+$('playbackSpeed').onchange=()=>{
+  if(playbackRunning && playbackSpeed!=='jump') tickTimedPlayback();
+  playbackSpeed=$('playbackSpeed').value;
+  if(playbackRunning) startPlaybackTimer();
+};
 $('stopPlayback').onclick=stopPlayback;
 $('showAll').onclick=showAllTracks;
 $('controls').onclick = e => {
@@ -639,7 +683,7 @@ board.addEventListener('pointerdown', e => {
   }
   const lane = e.target.closest('.lane');
   if (!lane || e.target.closest('button') || e.button !== 0 || drag || reorderDrag) return;
-  drag = {id:e.pointerId, x:e.clientX, start, width:lane.clientWidth, channel:lane.dataset.channel, moved:false};
+  drag = {id:e.pointerId, x:e.clientX, start, width:lane.clientWidth, laneLeft:lane.getBoundingClientRect().left, channel:lane.dataset.channel, moved:false};
   board.setPointerCapture(e.pointerId);
 });
 board.addEventListener('pointermove', e => {
@@ -677,7 +721,10 @@ function endDrag(e) {
     return;
   }
   if (drag?.id !== e.pointerId) return;
-  if (e.type === 'pointerup' && !drag.moved && drag.channel !== undefined) selectTrack(Number(drag.channel));
+  if (e.type === 'pointerup' && !drag.moved) {
+    if(drag.channel !== undefined) selectTrack(Number(drag.channel));
+    else if(drag.width>0) setRulerPosition(drag.start+Math.max(0,Math.min(1,(e.clientX-drag.laneLeft)/drag.width))*span);
+  }
   drag = undefined;
   board.classList.remove('dragging');
 }
