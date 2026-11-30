@@ -68,6 +68,7 @@ const messageKey = m => `${trackKey(trackKind(m[0]),m[0])}:${m[4] ?? `${m[1]}-${
 function visibleTrackKeys() { return new Set([...$('board').querySelectorAll('.row[data-track-key]')].map(row=>row.dataset.trackKey)); }
 function updatePlaybackMarkers() {
   const board=$('board'),hasCue=Number.isFinite(cueTime),hasPlayhead=Number.isFinite(playheadTime);
+  $('playheadTimeDisplay').textContent=hasPlayhead?clock(playheadTime):'—';
   board.classList.toggle('has-cue',hasCue);board.classList.toggle('has-playhead',hasPlayhead);
   for(const lane of board.querySelectorAll('.lane')) {
     const width=lane.clientWidth;
@@ -184,6 +185,10 @@ function dmDelivery(status) {
   if (status === 'Failed') return 'Failed';
   if (/^Delivered\(\d+\)$/.test(status)) return 'Delivered';
   return '';
+}
+function timelineMessageText(message) {
+  const label=trackKind(message[0])==='dm' && message[7]===true ? dmDelivery(message[5]) : '';
+  return `${label ? `${label} · ` : ''}${message[2]} · ${message[3]}`;
 }
 function chat() {
   sidebar();
@@ -469,12 +474,11 @@ function timeline() {
     if(animateFollow && prev!==undefined){tick.style.left=`${prev}px`;followTargets.push([tick,target]);}else tick.style.left=target;
     ruler.append(tick);
   }
-  const kinds = new Set([...$('trackFilters').querySelectorAll(':checked')].map(x=>x.dataset.kind));
   const query = $('trackSearch').value.trim().toLowerCase();
   const allTracks=[...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]),...contacts.values()];
   const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id)),knownKeys=new Set(allTrackKeys);
   trackOrder=[...trackOrder.filter(key=>knownKeys.has(key)),...allTrackKeys.filter(key=>!trackOrder.includes(key))];
-  const matching=allTracks.filter(t=>kinds.has(t.kind) && t.name.toLowerCase().includes(query));
+  const matching=allTracks.filter(t=>t.name.toLowerCase().includes(query));
   const tracks=matching.filter(t=>data.some(m=>m[0]===t.id) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
   if(!tracks.length) {
     const hasMessages=matching.some(t=>data.some(m=>m[0]===t.id));
@@ -502,7 +506,8 @@ function timeline() {
     lane.style.setProperty('--track-clip-height',`${Math.max(44,Math.min(150,rowHeight-18-Math.max(0,stackEnds.length-1)*8))}px`);
     const stackHeights=[],stackClips=[];
     for(const {message:m,x,stack} of placed) {
-      const b=element('button',`${m[2]} · ${m[3]}`,'clip');
+      const b=element('button',timelineMessageText(m),'clip');
+      b.classList.toggle('dm-failed',kind==='dm' && m[7]===true && m[5]==='Failed');
       if(kind==='channel' && String(m[2] || '').trim()) {
         // RemoteTerm hashes the name: fallback identity into a stable hue.
         let hash=0; const identity=`name:${m[2]}`;
@@ -575,7 +580,7 @@ function updateLiveFrame() {
       if(!visible.length) continue;
       const message=visible[0],x=(message[1]-start)/span*width;
       clip.style.left=`${x}px`;
-      clip.textContent=`${message[2]} · ${message[3]}`;
+      clip.textContent=timelineMessageText(message);
       clip.title=message[3];
     }
   }
@@ -654,7 +659,6 @@ $('controls').onclick = e => {
   }
   if (op) timeline();
 };
-$('trackFilters').onchange = () => {invalidatePlaybackQueue();timeline();};
 $('trackSearch').oninput = () => {invalidatePlaybackQueue();timeline();};
 $('heightIn').onclick=()=>setTrackHeight(trackHeightScale+.25);
 $('heightOut').onclick=()=>setTrackHeight(trackHeightScale-.25);
