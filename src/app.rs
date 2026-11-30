@@ -306,6 +306,7 @@ impl App {
         self.queue.clear();
         self.inflight = None;
         self.syncing = false;
+        self.remotes.clear();
     }
 
     pub fn connected(&self) -> bool {
@@ -333,6 +334,13 @@ impl App {
         }
     }
 
+    fn next_command(queue: &mut VecDeque<Cmd>, login_pending: bool) -> Option<Cmd> {
+        let index = queue.iter().position(|cmd| !login_pending || !matches!(cmd.frame.first(),
+            Some(&(proto::CMD_SEND_LOGIN | proto::CMD_SEND_STATUS_REQ |
+                proto::CMD_SEND_PATH_DISCOVERY_REQ | proto::CMD_SEND_TELEMETRY_REQ | proto::CMD_SEND_BINARY_REQ))))?;
+        queue.remove(index)
+    }
+
     fn pump(&mut self) {
         if !self.connected() {
             return;
@@ -346,9 +354,14 @@ impl App {
             if e == "Sync" {
                 self.syncing = false;
             }
-            self.inflight = None;
+            if let Some((Expect::Login(pk), _)) = self.inflight.take() {
+                let remote = self.remote(pk);
+                remote.busy = None;
+                remote.login_error = Some("Companion did not acknowledge the login command.".into());
+            }
         }
-        if let Some(c) = self.queue.pop_front() {
+        let login_pending = self.remotes.values().any(|r| r.login_deadline.is_some());
+        if let Some(c) = Self::next_command(&mut self.queue, login_pending) {
             if let Some(l) = &self.link {
                 l.send(c.frame);
             }
@@ -1481,6 +1494,23 @@ pub fn describe_packet(raw: &[u8]) -> String {
     let off = if h & 3 == 0 || h & 3 == 3 { 5 } else { 1 };
     let hops = raw.get(off).map(|&p| p & 63).unwrap_or(0);
     format!("{kind:<9} {route:<8} {hops} hop(s)")
+}
+
+#[cfg(test)]
+#[test]
+fn pending_login_holds_other_logins_but_not_message_fetches() {
+    let mut queue = VecDeque::from([
+        Cmd { frame: proto::login(&[2; 32], "fixture"), expect: Expect::Login([2; 32]) },
+        Cmd { frame: proto::login(&[3; 32], "fixture"), expect: Expect::Login([3; 32]) },
+        Cmd { frame: proto::simple(proto::CMD_SYNC_NEXT_MESSAGE), expect: Expect::Sync },
+    ]);
+    assert!(matches!(App::next_command(&mut queue, true).unwrap().expect, Expect::Sync));
+    assert!(App::next_command(&mut queue, true).is_none());
+    let first = App::next_command(&mut queue, false).unwrap();
+    assert!(matches!(first.expect, Expect::Login(pk) if pk == [2;32]));
+    assert!(App::next_command(&mut queue, true).is_none());
+    let second = App::next_command(&mut queue, false).unwrap();
+    assert!(matches!(second.expect, Expect::Login(pk) if pk == [3;32]));
 }
 
 #[cfg(test)]

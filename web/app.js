@@ -14,12 +14,12 @@ let live = false, radioReady = false, byteLimit = 0;
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:false}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toISOString().slice(11,19);
 let activeChannel = 0;
 const contacts = new Map();
-let lastChannel = 0;
+
 const title = id => contacts.get(id)?.name || channels[id];
 const channel = () => activeChannel;
 function openConversation(id) {
   activeChannel=id;
-  if(channels[id]) lastChannel=id;
+
   $('roomPassword').value='';
   $('roomStatus').textContent='';
   chat();
@@ -88,19 +88,22 @@ function chat() {
   $('messages').scrollTop = $('messages').scrollHeight;
 }
 function syncComposer() {
-  const c=contacts.get(channel()), room=mode==='chat' && c?.kind==='room';
+  const c=contacts.get(channel()), room=c?.kind==='room';
   $('roomControls').hidden=!room;
   $('roomJoin').hidden=$('roomPassword').hidden=!!c?.joined;
   $('roomLeave').hidden=!c?.joined;
   $('roomJoin').disabled=!radioReady || !!c?.busy;
   $('roomLeave').disabled=!radioReady;
+  $('roomResync').disabled=!radioReady || !!c?.busy;
   if (room) $('roomStatus').textContent=radioReady ? (c.busy || (c.joined ? 'Logged in' : c.login_error || 'Not logged in')) : 'Companion disconnected';
   $('destination').textContent = title(channel()) || 'No conversation';
   $('draft').value = drafts[channel()] || '';
   $('draft').disabled = $('composer').querySelector('button').disabled = live && !(radioReady && title(channel()) && (c?.kind!=='room' || c.joined));
 }
 function selectTrack(i) {
-  activeChannel = lastChannel = i;
+  if (activeChannel !== i) $('roomPassword').value='';
+  activeChannel = i;
+  $('timelineNotice').hidden=true;
   syncComposer();
   for (const label of $('board').querySelectorAll('button.name')) {
     const active = Number(label.dataset.channel) === i;
@@ -109,7 +112,7 @@ function selectTrack(i) {
   }
 }
 function zoom(next, fraction = .5) {
-  next = Math.max(20, Math.min(3600, next));
+  next = Math.max(20, Math.min(86400*7, next));
   start += (span - next) * fraction;
   span = next;
 }
@@ -127,7 +130,7 @@ function inspect(group, message) {
 function read(group, message) {
   selected = message;
   $('reader').hidden = false;
-  $('detail').textContent = message ? `${channels[message[0]]} · ${message[2]} · ${clock(message[1])}` : `${channels[group[0][0]]} · ${group.length} messages`;
+  $('detail').textContent = message ? `${title(message[0])} · ${message[2]} · ${clock(message[1])}` : `${title(group[0][0])} · ${group.length} messages`;
   $('body').textContent = message ? message[3] : '';
   $('reply').hidden = !message;
   $('choices').replaceChildren(...(!message ? group.map(m => {
@@ -152,9 +155,14 @@ function timeline() {
     r.append(title,lane); board.append(r); return lane;
   }
   const ruler = row('Local time');
-  for(let i=0;i<5;i++) { const tick = element('time',clock(start + i * span/5),'tick'); tick.style.left = `${i*20}%`; ruler.append(tick); }
-  channels.forEach((name,i) => {
-    const lane = row(name,i); lane.style.setProperty('--track',colors[i%colors.length]);
+  for(let i=0;i<5;i++) { const tick = element('time',(span>=86400 && live ? new Date((start+i*span/5)*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(start + i * span/5)),'tick'); tick.style.left = `${i*20}%`; ruler.append(tick); }
+  const kinds = new Set([...$('trackFilters').querySelectorAll(':checked')].map(x=>x.dataset.kind));
+  const query = $('trackSearch').value.trim().toLowerCase();
+  const tracks = [...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]), ...contacts.values()]
+    .filter(t=>kinds.has(t.kind) && t.name.toLowerCase().includes(query));
+  if (!tracks.length) board.append(element('p','No tracks match the current filters.','muted'));
+  tracks.forEach(({name,id:i,kind}) => {
+    const lane = row(kind==='channel' ? name : `${kind==='dm'?'DM':'Room'} · ${name}`,i); lane.style.setProperty('--track',colors[i%colors.length]);
     const groups = [];
     for (const m of data.filter(m => m[0] === i && m[1] >= start && m[1] < start + span).sort((a,b) => a[1]-b[1])) {
       const prev = groups.at(-1);
@@ -177,7 +185,8 @@ function timeline() {
 }
 function view(next) {
   mode = next;
-  if (mode === 'timeline' && contacts.has(activeChannel)) activeChannel = lastChannel;
+  if(mode==='chat') $('messages').before($('roomControls'));
+  if(mode==='timeline') $('timelineComposer').prepend($('roomControls'));
   for (const name of ['chat','timeline']) {
     $(name).hidden = name !== mode;
     $(`${name}Tab`).setAttribute('aria-pressed',String(name === mode));
@@ -190,7 +199,7 @@ $('timelineTab').onclick = () => view('timeline');
 $('search').oninput = sidebar;
 $('draft').oninput = () => { drafts[channel()] = $('draft').value; };
 $('composer').onsubmit = async e => {
-  e.preventDefault(); const text = drafts[channel()].trim(); if (!text) return;
+  e.preventDefault(); const text = (drafts[channel()] || '').trim(); if (!text) return;
   if (live) {
     const ch = channel();
     if (new TextEncoder().encode(text).length > (contacts.has(ch)?150:byteLimit)) { $('demoNotice').textContent = `Message exceeds ${byteLimit} UTF-8 bytes`; return; }
@@ -209,9 +218,17 @@ $('controls').onclick = e => {
   if (op === 'out') zoom(span*1.5);
   if (op === 'earlier') start -= span/4;
   if (op === 'later') start += span/4;
-  if (op === 'reset') start = latest-span*.82;
+  if (op === 'day') zoom(86400);
+  if (op === 'reset') {
+    const time=data.reduce((t,m)=>m[0]===channel()?Math.max(t,m[1]):t,-Infinity);
+    $('timelineNotice').hidden=Number.isFinite(time);
+    if(Number.isFinite(time)) start=time-span*.8;
+    else $('timelineNotice').textContent='No messages in the selected conversation.';
+  }
   if (op) timeline();
 };
+$('trackFilters').onchange = timeline;
+$('trackSearch').oninput = timeline;
 const board = $('board');
 board.addEventListener('wheel', e => {
   const lane = e.target.closest('.lane');
@@ -303,8 +320,7 @@ async function refresh() {
       contacts.clear(); (state.contacts||[]).forEach(c=>contacts.set(c.id,c));
       data=[...state.channels,...contacts.values()].flatMap(ch=>ch.messages).sort((a,b)=>a[1]-b[1] || a[4]-b[4]);
       if (prior) {selected=data.find(m=>m[0]===prior[0] && m[4]===prior[4]) || null; if (!selected) $('reader').hidden=true;}
-      if (!title(activeChannel)) activeChannel=state.channels[0]?.id ?? (mode==='chat' ? contacts.keys().next().value : 0) ?? 0;
-      if (!channels[lastChannel]) lastChannel=state.channels[0]?.id ?? 0;
+      if (!title(activeChannel)) activeChannel=state.channels[0]?.id ?? contacts.keys().next().value ?? 0;
       view(mode);
     } else syncComposer();
   } catch(err) { if (live) { radioReady=false; syncComposer(); $('connection').textContent=err.message; } }
@@ -329,7 +345,7 @@ function command(id,op,fields=()=>({})) {
   $(id).onclick=async()=>{try{await action(op,fields());$('radioError').textContent='Request queued';await refresh();}catch(err){$('radioError').textContent=err.message;}};
 }
 command('connect','connect',()=>({transport:$('transport').value,endpoint:$('transport').value==='tcp'?$('endpoint').value.trim():$('devices').value,pin:Number($('pin').value)}));
-command('disconnect','disconnect'); command('forget','forget'); command('scan','scan'); command('syncClock','clock'); command('advert','advert'); command('saveName','name',()=>({name:$('nodeName').value}));
+command('disconnect','disconnect'); command('forget','forget'); command('scan','scan'); command('syncClock','clock'); command('advert','advert'); command('floodAdvert','advert',()=>({flood:true})); command('saveName','name',()=>({name:$('nodeName').value}));
 for (const id of ['nodeName','frequency','bandwidth','sf','cr','power','lat','lon','repeat']) $(id).addEventListener('input',()=>$(id).dataset.edited='1');
 command('saveRf','rf',()=>({frequency:Math.round($('frequency').valueAsNumber*1000),bandwidth:Math.round($('bandwidth').valueAsNumber*1000),sf:$('sf').valueAsNumber,cr:$('cr').valueAsNumber,power:$('power').valueAsNumber,repeat:$('repeat').checked}));
 command('saveLocation','location',()=>({lat:$('lat').valueAsNumber,lon:$('lon').valueAsNumber}));
@@ -369,7 +385,6 @@ async function loadSettings() {
   if(cfg.pathHash!==null){const h=field(adv,'Path hash bytes (1–3)',cfg.pathHash+1,'number');run(adv,'Save path hash','path-hash',()=>({mode:h.valueAsNumber-1}));}
   if(cfg.scope!==null){const scope=field(adv,'Flood region',cfg.scope);run(adv,'Save region','scope',()=>({name:scope.value}));}
   if(cfg.tuning){const rx=field(adv,'Receive delay base',cfg.tuning[0]/1000,'number'), air=field(adv,'Airtime factor',cfg.tuning[1]/1000,'number');run(adv,'Save tuning','tuning',()=>({rx:Math.round(rx.valueAsNumber*1000),air:Math.round(air.valueAsNumber*1000)}));}
-  run(adv,'Flood advert','advert',()=>({flood:true}));
   if(cfg.preferences){const [manual,telemetry,share,acks]=cfg.preferences, node=group('Node preferences');
     const m=field(node,'Limit automatic contact additions',manual,'checkbox'), l=field(node,'Include location in adverts',share,'checkbox'), a=field(node,'Extra ACKs',acks,'checkbox');
     const modes=['Basic','Location','Sensor'].map((label,i)=>{const el=element('select',''); const wrap=element('label',label+' telemetry '); ['Nobody','Favourites','Everyone'].forEach((name,n)=>{const o=element('option',name);o.value=n;el.append(o);}); el.value=Math.min(2,(telemetry>>(i*2))&3);wrap.append(el);node.append(wrap);return el;});
@@ -396,9 +411,9 @@ async function loadSettings() {
 $('radio').addEventListener('close',()=>{advanced.replaceChildren();settingsSignature='';$('newPin').value='';});
 setInterval(()=>{loadSettings().catch(()=>{});},1000);
 
-for (const [id,op] of [['roomJoin','room-login'],['roomLeave','room-logout']]) $(id).onclick=async()=>{
+for (const [id,op] of [['roomJoin','room-login'],['roomLeave','room-logout'],['roomResync','room-resync']]) $(id).onclick=async()=>{
   const destination=channel(), password=$('roomPassword').value;
   $('roomPassword').value='';
-  try { await action(op,{destination,password}); if(channel()===destination) $('roomStatus').textContent=op==='room-login'?'Login requested':'Logged out'; await refresh(); }
+  try { await action(op,{destination,password}); if(channel()===destination) $('roomStatus').textContent=op==='room-logout'?'Logged out':'Login requested'; await refresh(); }
   catch(e){if(channel()===destination) $('roomStatus').textContent=e.message;}
 };

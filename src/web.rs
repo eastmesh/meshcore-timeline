@@ -119,7 +119,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
     let mut retry=std::time::Instant::now();
     let room_file=crate::util::data_dir().join("web-rooms.json");
     let mut room_credentials: serde_json::Map<String,Value> = std::fs::read(&room_file).ok().filter(|b|b.len()<=262144).and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let mut room_pending = HashMap::<[u8;32],(String,String,std::time::Instant)>::new();
+    let mut room_pending = HashMap::<[u8;32],(String,String)>::new();
     let mut attempted = std::collections::HashSet::new();
     loop {
         app.tick();
@@ -135,17 +135,17 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
             let rooms: Vec<_>=app.contacts.iter().filter(|c|c.kind==crate::proto::ADV_ROOM).map(|c|c.pubkey).collect();
             for pk in rooms {
                 let slot=format!("{identity}:{}",crate::util::hex(&pk));
-                if let Some((pending_slot, password, deadline))=room_pending.get(&pk) {
+                if let Some((pending_slot, password))=room_pending.get(&pk) {
                     if app.remotes.get(&pk).and_then(|r|r.logged_in).is_some() {
                         let mut next=room_credentials.clone();next.insert(pending_slot.clone(),json!(password));
                         if next==room_credentials || save_json(&room_file,&json!(next)).is_ok(){room_credentials=next;} else {app.toast("Could not remember room login".into());}
                         room_pending.remove(&pk);
-                    } else if app.remotes.get(&pk).is_some_and(|r|r.busy.is_none()) || std::time::Instant::now()>=*deadline {
+                    } else if app.remotes.get(&pk).is_some_and(|r|r.busy.is_none()) {
                         room_pending.remove(&pk);
                     }
                 }
                 if let Some(pass)=room_credentials.get(&slot).and_then(Value::as_str).filter(|p|p.len()<=100 && !p.contains('\0')) {
-                    if attempted.insert(pk) { room_pending.insert(pk,(slot,pass.into(),std::time::Instant::now()+Duration::from_secs(120))); app.login(pk,pass); }
+                    if attempted.insert(pk) { room_pending.insert(pk,(slot,pass.into())); app.login(pk,pass); }
                 }
             }
         }
@@ -218,7 +218,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
             "disconnect" => { paused=true;pending=None;app.disconnect(); Ok(()) }
             "forget" => { if save_target(&profile,None).is_ok(){saved=None;pending=None;paused=true;app.disconnect();Ok(())}else{Err("Could not clear saved companion")} }
             _ if !app.connected() || app.me.is_none() => Err("Radio is not ready"),
-            "send" | "room-login" | "room-logout" => (|| {
+            "send" | "room-login" | "room-logout" | "room-resync" => (|| {
                 let id = value["destination"].as_u64().or(value["channel"].as_u64()).ok_or("Select a destination")?;
                 let key = ids.iter().find(|(_,i)| **i as u64==id).map(|(k,_)|*k).ok_or("Unknown destination")?;
                 let contact = match key { ChatKey::Contact(pk) => Some(app.contact(&pk).filter(|c|contact_kind(c.kind).is_some()).ok_or("Contact unavailable")?), _=>None };
@@ -231,10 +231,18 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         if next.remove(&slot).is_some(){save_json(&room_file,&json!(next)).map_err(|_|"Could not forget room password")?;room_credentials=next;}
                         attempted.insert(pk);room_pending.remove(&pk);app.logout(pk);
                     }
+                    else if text("op")=="room-resync" {
+                        if app.remotes.get(&pk).is_some_and(|r|r.busy.is_some()) {return Err("Room login already pending");}
+                        let pass=room_credentials.get(&slot).and_then(Value::as_str).ok_or("Log in once to save this room password")?;
+                        attempted.insert(pk);
+                        app.remote(pk).logged_in=None;
+                        room_pending.insert(pk,(slot,pass.into()));
+                        app.login(pk,pass);
+                    }
                     else if pass.len()<=100 && !pass.contains('\0') {
                         if app.remotes.get(&pk).is_some_and(|r|r.busy.is_some() || r.logged_in.is_some()) {return Err("Room already logged in or login pending");}
                         attempted.insert(pk);
-                        room_pending.insert(pk,(slot,pass.into(),std::time::Instant::now()+Duration::from_secs(120)));
+                        room_pending.insert(pk,(slot,pass.into()));
                         app.login(pk,pass);
                     }
                     else { return Err("Invalid room password"); }
