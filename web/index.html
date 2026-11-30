@@ -107,6 +107,15 @@ dialog::backdrop{background:#0009}.settings-header{display:flex;justify-content:
   #timelineComposer{padding-bottom:env(safe-area-inset-bottom)}
   dialog{max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}dialog input,dialog select{max-width:100%;font-size:16px}
 }
+#board .row[data-track-key] .track-header{background:color-mix(in srgb,var(--track) 28%,#17191b)}
+#board .row[data-track-key] .track-header .name{background:color-mix(in srgb,var(--track) 24%,#17191b);color:#f8fafc;border-color:color-mix(in srgb,var(--track) 55%,#222)}
+#board .row[data-track-key].active .track-header .name{background:color-mix(in srgb,var(--track) 38%,#17191b);outline:1px solid var(--track);outline-offset:-2px}
+#board .row[data-track-key] .lane{background-color:color-mix(in srgb,var(--track) 13%,#14181a)}
+#board .row[data-track-key].active .lane{background-color:color-mix(in srgb,var(--track) 22%,#14181a)}
+#board .row[data-track-key] .clip{background:color-mix(in srgb,var(--track) 27%,#171b1e);border-color:color-mix(in srgb,var(--track) 65%,#4c5256);border-left-color:var(--track);color:#fff}
+#board .row[data-track-key] .clip[aria-current=true]{background:color-mix(in srgb,var(--track) 39%,#171b1e)}
+#board .track-color{position:absolute;width:1px;height:1px;min-width:0;min-height:0;opacity:0;pointer-events:none;overflow:hidden;padding:0;border:0}
+#board .track-reorder,#board .track-hide{color:color-mix(in srgb,var(--track) 35%,white)}
 @media(prefers-reduced-motion:reduce){#board .clip,#board .tick{transition:none!important}}
 </style>
 <header><strong>EastMesh MeshCore Web Client</strong><small id="connection">Loading…</small><button id="radioButton">Settings</button></header>
@@ -129,4 +138,4 @@ dialog::backdrop{background:#0009}.settings-header{display:flex;justify-content:
 </section><p class="muted settings-unavailable">Connect a companion to configure radio settings.</p></section>
 <section class="settings-page" data-settings-page="device" hidden><section id="deviceSettings" hidden><fieldset><legend>Location</legend><div class="settings-grid"><label>Latitude<input id="lat" type="number" step="any" min="-90" max="90"></label><label>Longitude<input id="lon" type="number" step="any" min="-180" max="180"></label></div><button id="saveLocation">Save location</button></fieldset><fieldset><legend>Device services</legend><label>New BLE PIN<input id="newPin" type="password" inputmode="numeric" maxlength="6" placeholder="Six digits; 0 clears"></label><button id="savePin">Set PIN</button><div class="settings-actions"><button id="readClock">Read device clock</button><span id="clockValue"></span><button id="syncClock">Sync clock</button><button id="refreshContacts">Refresh contacts</button></div></fieldset></section><p class="muted settings-unavailable">Connect a companion to view device settings.</p></section>
 <section class="settings-page" data-settings-page="advanced" hidden><section id="advanced" hidden></section><p class="muted settings-unavailable">Connect a companion to view firmware-supported advanced settings.</p></section>
-<p id="radioError" role="status" aria-live="polite"></p></dialog><script src="app.js?v=mobile-layout-1" defer></script></html>
+<p id="radioError" role="status" aria-live="polite"></p></dialog><script src="app.js?v=track-altwheel-1" defer></script></html>

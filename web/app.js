@@ -391,7 +391,8 @@ function timeline() {
       r.dataset.trackKey=key;r.style.setProperty('--track',color);
       title.dataset.channel=i;
       title.setAttribute('aria-pressed',String(i===channel()));
-      title.onclick=()=>selectTrack(i);
+      title.title=`Change track color: ${label}`;
+      title.setAttribute('aria-label',`Change track color: ${label}`);
       lane.dataset.channel=i;
       r.classList.toggle('active',i===channel());
       const reorder=element('button','⠿','track-reorder');
@@ -401,8 +402,9 @@ function timeline() {
         if(e.altKey && (e.key==='ArrowUp' || e.key==='ArrowDown')) {e.preventDefault();moveVisibleTrack(key,e.key==='ArrowUp'?-1:1);}
       });
       const picker=document.createElement('input');
-      picker.type='color';picker.className='track-color';picker.value=color;
+      picker.type='color';picker.className='track-color';picker.value=color;picker.tabIndex=-1;
       picker.title=`Track color: ${label}`;picker.setAttribute('aria-label',`Track color: ${label}`);
+      title.onclick=()=>picker.click();
       picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value));
       picker.addEventListener('change',()=>applyTrackColor(kind,i,picker.value,true));
       const hide=element('button','','track-hide');
@@ -593,6 +595,11 @@ function panTimelinePixels(deltaPixels,width) {
 }
 board.addEventListener('wheel', e => {
   const lane=e.target.closest('.lane');
+  if(e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.deltaY && Math.abs(e.deltaY)>=Math.abs(e.deltaX)) {
+    e.preventDefault();
+    setTrackHeight(trackHeightScale+(e.deltaY<0?.25:-.25));
+    return;
+  }
   if(!lane) return;
   if((e.ctrlKey || e.metaKey) && e.deltaY && !e.shiftKey && Math.abs(e.deltaX)<=Math.abs(e.deltaY)) {
     e.preventDefault();
