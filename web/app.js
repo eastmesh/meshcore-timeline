@@ -317,7 +317,7 @@ function playbackMessagesFromCue() {
 }
 function showPlaybackMessage(message) {
   playheadTime=message[1];selected=message;
-  if(message[1]<start || message[1]>=start+span) start=message[1]-span*.2;
+  start=message[1]-span/2;
   timeline();read([message],message);updatePlaybackMarkers();
 }
 function pausePlayback() {
@@ -338,7 +338,8 @@ function tickTimedPlayback(now=performance.now()) {
   while(playbackIndex+1<playbackQueue.length && playbackQueue[playbackIndex+1][1]<=playheadTime) latestMessage=playbackQueue[++playbackIndex];
   const last=playbackQueue.at(-1);
   if(last && playheadTime>=last[1]) playheadTime=last[1];
-  if(playheadTime<start || playheadTime>=start+span) {start=playheadTime-span*.2;timeline();}
+  start=playheadTime-span/2;
+  timeline();
   if(latestMessage){selected=latestMessage;read([latestMessage],latestMessage);}
   updatePlaybackMarkers();
   if(last && playheadTime>=last[1]) {pausePlayback();$('timelineNotice').textContent='Playback reached the last visible message.';$('timelineNotice').hidden=false;}
