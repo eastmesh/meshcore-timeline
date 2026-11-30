@@ -8,6 +8,10 @@ fn web_message(id: usize, m: &crate::app::Message) -> Value {
     json!([id,timestamp,if m.out {"You"} else {&m.author},m.text,m.id,format!("{:?}",m.status),m.snr])
 }
 
+fn contact_kind(kind: u8) -> Option<&'static str> {
+    match kind { crate::proto::ADV_CHAT => Some("dm"), crate::proto::ADV_ROOM => Some("room"), _ => None }
+}
+
 fn confirmed(v: &Value, expected: &str) -> bool { v["confirm"].as_str() == Some(expected) }
 
 fn encode_target(t: &Target) -> Value {
@@ -101,7 +105,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
             if save_target(&profile,Some(t)).is_ok(){saved=pending.take();} else {pending=None; app.toast("Could not save companion connection".into());}
         }
         if !paused && app.conn==Conn::Disconnected && std::time::Instant::now()>=retry {
-            if let Some(t)=pending.as_ref().or(saved.as_ref()){app.connect(t.clone());retry=std::time::Instant::now()+Duration::from_secs(10);}
+            if let Some(t)=pending.as_ref().or(saved.as_ref()){app.remotes.clear();app.connect(t.clone());retry=std::time::Instant::now()+Duration::from_secs(10);}
         }
         let Some(mut req) = server.recv_timeout(Duration::from_millis(50)).map_err(|e| e.to_string())? else { continue };
         let header = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str());
@@ -126,8 +130,17 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         let messages: Vec<_> = chat.into_iter().flat_map(|c| c.msgs.iter().rev().take(250)).map(|m| web_message(id, m)).collect();
                         json!({"id":id,"name":app.chat_title(&k),"unread":chat.map_or(0,|c| c.unread),"messages":messages})
                     }).collect();
+                    let contacts: Vec<_> = app.contacts.iter().filter_map(|c| {
+                        let kind = contact_kind(c.kind)?;
+                        let key = ChatKey::Contact(c.pubkey);
+                        let next = ids.len(); let id = *ids.entry(key).or_insert(next);
+                        let chat = app.chats.get(&key);
+                        let messages: Vec<_> = chat.into_iter().flat_map(|c| c.msgs.iter().rev().take(250)).map(|m| web_message(id,m)).collect();
+                        let remote = app.remotes.get(&c.pubkey);
+                        Some(json!({"id":id,"kind":kind,"name":app.chat_title(&key),"unread":chat.map_or(0,|c|c.unread),"messages":messages,"joined":remote.and_then(|r|r.logged_in).is_some(),"busy":remote.and_then(|r|r.busy)}))
+                    }).collect();
                     let radio = app.me.as_ref().map(|m| json!({"name":m.name,"frequency":m.freq_khz,"bandwidth":m.bw_hz,"sf":m.sf,"cr":m.cr,"power":m.tx_power,"maxPower":m.max_tx_power,"lat":m.lat,"lon":m.lon,"repeat":app.device.as_ref().and_then(|d| d.repeat),"clock":app.device_clock.map(|(t,_)|t)}));
-                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channels":channels,"radio":radio,"remembered":saved.is_some(),"limit":crate::ui::MAX_TEXT.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
+                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channels":channels,"contacts":contacts,"radio":radio,"remembered":saved.is_some(),"limit":crate::ui::MAX_TEXT.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
                 }
                 "/api/settings" if app.connected() => {
                     let device = app.device.as_ref();
@@ -157,18 +170,38 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                     "ble" => scan.as_ref().and_then(|(s,_)|s.results.lock().unwrap().iter().find(|f|f.id==endpoint).cloned()).map(|f|Target::Ble{id:f.id,name:f.name,pin:value["pin"].as_u64().filter(|p|*p<=999999).unwrap_or(0) as u32}),
                     _ => None,
                 };
-                if let Some(t)=target { pending=Some(t.clone()); paused=false; retry=std::time::Instant::now()+Duration::from_secs(10); app.me=None; app.connect(t); Ok(()) } else { Err("Select a discovered device or enter a TCP IP:port") }
+                if let Some(t)=target { pending=Some(t.clone()); paused=false; retry=std::time::Instant::now()+Duration::from_secs(10); app.me=None; app.remotes.clear(); app.connect(t); Ok(()) } else { Err("Select a discovered device or enter a TCP IP:port") }
             }
             "disconnect" => { paused=true;pending=None;app.disconnect(); Ok(()) }
             "forget" => { if save_target(&profile,None).is_ok(){saved=None;pending=None;paused=true;app.disconnect();Ok(())}else{Err("Could not clear saved companion")} }
             _ if !app.connected() || app.me.is_none() => Err("Radio is not ready"),
-            "send" => {
-                let id = value["channel"].as_u64();
-                let key = app.channels.iter().map(|c|ChatKey::Channel(c.secret)).find(|k|ids.get(k).map(|i|*i as u64)==id && id.is_some());
-                let msg = text("text").trim();
-                let limit=crate::ui::MAX_TEXT.saturating_sub(app.me.as_ref().unwrap().name.len()+2);
-                if let Some(k)=key.filter(|_|!msg.is_empty() && msg.len()<=limit) {app.send_text(k,msg);Ok(())} else {Err("Invalid channel or message length")}
-            }
+            "send" | "room-login" | "room-logout" => (|| {
+                let id = value["destination"].as_u64().or(value["channel"].as_u64()).ok_or("Select a destination")?;
+                let key = ids.iter().find(|(_,i)| **i as u64==id).map(|(k,_)|*k).ok_or("Unknown destination")?;
+                let contact = match key { ChatKey::Contact(pk) => Some(app.contact(&pk).filter(|c|contact_kind(c.kind).is_some()).ok_or("Contact unavailable")?), _=>None };
+                if text("op") != "send" {
+                    let pk=contact.filter(|c|c.kind==crate::proto::ADV_ROOM).ok_or("Select a room")?.pubkey;
+                    let pass=text("password");
+                    if text("op")=="room-logout" { app.logout(pk); }
+                    else if pass.len()<=100 && !pass.contains('\0') { app.login(pk,pass); }
+                    else { return Err("Invalid room password"); }
+                    return Ok(());
+                }
+                let mut limit=crate::ui::MAX_TEXT;
+                match key {
+                    ChatKey::Channel(secret) => {
+                        if !app.channels.iter().any(|c|c.secret==secret) {return Err("Channel unavailable");}
+                        limit=limit.saturating_sub(app.me.as_ref().unwrap().name.len()+2);
+                    }
+                    ChatKey::Contact(pk) if contact.is_some_and(|c|c.kind==crate::proto::ADV_ROOM) => {
+                        if app.remotes.get(&pk).and_then(|r|r.logged_in).is_none() {return Err("Log into the room first");}
+                    }
+                    _=>{}
+                }
+                let msg=text("text").trim();
+                if msg.is_empty() || msg.len()>limit || msg.contains('\0') {return Err("Invalid message length or content");}
+                app.send_text(key,msg); Ok(())
+            })(),
             "path-hash" if app.device.as_ref().and_then(|d|d.path_hash_mode).is_some() => {
                 if let Some(n)=value["mode"].as_u64().filter(|&n|n<=2) {app.save_path_hash_mode(n as u8);Ok(())} else {Err("Invalid path hash size")}
             }

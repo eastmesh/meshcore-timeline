@@ -13,21 +13,24 @@ const element = (tag, text, cls) => { const el = document.createElement(tag); el
 let live = false, radioReady = false, byteLimit = 0;
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:false}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toISOString().slice(11,19);
 let activeChannel = 0;
+const contacts = new Map();
+let lastChannel = 0;
+const title = id => contacts.get(id)?.name || channels[id];
 const channel = () => activeChannel;
 function sidebar() {
   const query = $('search').value.trim().toLowerCase();
-  const rows = channels.flatMap((name, i) => {
-    if (!name || !name.toLowerCase().includes(query)) return [];
-    const button = element('button', name);
-    button.setAttribute('aria-pressed', String(i === activeChannel));
-    button.onclick = () => { activeChannel = i; chat(); $('conversations').querySelector('[aria-pressed="true"]')?.focus(); };
-    return [button];
-  });
-  $('conversations').replaceChildren(...(rows.length ? rows : [element('p', 'No matching channels', 'muted')]));
+  const groups = [['Channels',channels.flatMap((name,id)=>name?[[id,name,0]]:[])], ['Direct messages',[...contacts.values()].filter(c=>c.kind==='dm').map(c=>[c.id,c.name,c.unread])], ['Rooms',[...contacts.values()].filter(c=>c.kind==='room').map(c=>[c.id,c.name,c.unread])]];
+  $('conversations').replaceChildren(...groups.flatMap(([label,entries])=>{
+    const rows=entries.filter(([,name])=>name.toLowerCase().includes(query)).map(([id,name,unread])=>{
+      const b=element('button',unread?`${name} (${unread})`:name);
+      b.setAttribute('aria-pressed',String(id===activeChannel));
+      b.onclick=()=>{activeChannel=id;if(channels[id])lastChannel=id; $('roomPassword').value=''; $('roomStatus').textContent='';chat();};return b;
+    });return rows.length?[element('h2',label),...rows]:[];
+  }));
 }
 function chat() {
   sidebar();
-  $('chatTitle').textContent = channels[channel()] || 'No channel';
+  $('chatTitle').textContent = title(channel()) || 'No conversation';
   $('messages').replaceChildren(...data.filter(m => m[0] === channel()).map(m => {
     const item = element('article', '', m[2] === 'You' ? 'outgoing' : ''); item.append(element('strong',m[2]),element('time',` · ${clock(m[1])}`),element('p',m[3])); return item;
   }));
@@ -35,12 +38,20 @@ function chat() {
   $('messages').scrollTop = $('messages').scrollHeight;
 }
 function syncComposer() {
-  $('destination').textContent = channels[channel()] || 'No channel';
+  const c=contacts.get(channel()), room=mode==='chat' && c?.kind==='room';
+  $('roomControls').hidden=!room;
+  $('roomJoin').hidden=$('roomPassword').hidden=!!c?.joined;
+  $('roomLeave').hidden=!c?.joined;
+  $('roomJoin').disabled=!radioReady || !!c?.busy;
+  $('roomLeave').disabled=!radioReady;
+  if (room && c.busy) $('roomStatus').textContent=c.busy;
+  else if (room && c.joined) $('roomStatus').textContent='Logged in';
+  $('destination').textContent = title(channel()) || 'No conversation';
   $('draft').value = drafts[channel()] || '';
-  $('draft').disabled = $('composer').querySelector('button').disabled = live && !(radioReady && channels[channel()]);
+  $('draft').disabled = $('composer').querySelector('button').disabled = live && !(radioReady && title(channel()) && (c?.kind!=='room' || c.joined));
 }
 function selectTrack(i) {
-  activeChannel = i;
+  activeChannel = lastChannel = i;
   syncComposer();
   for (const label of $('board').querySelectorAll('button.name')) {
     const active = Number(label.dataset.channel) === i;
@@ -117,6 +128,7 @@ function timeline() {
 }
 function view(next) {
   mode = next;
+  if (mode === 'timeline' && contacts.has(activeChannel)) activeChannel = lastChannel;
   for (const name of ['chat','timeline']) {
     $(name).hidden = name !== mode;
     $(`${name}Tab`).setAttribute('aria-pressed',String(name === mode));
@@ -132,8 +144,8 @@ $('composer').onsubmit = async e => {
   e.preventDefault(); const text = drafts[channel()].trim(); if (!text) return;
   if (live) {
     const ch = channel();
-    if (new TextEncoder().encode(text).length > byteLimit) { $('demoNotice').textContent = `Message exceeds ${byteLimit} UTF-8 bytes`; return; }
-    try { await action('send',{channel:ch,text}); if (drafts[ch]?.trim() === text) drafts[ch]=''; syncComposer(); await refresh(); }
+    if (new TextEncoder().encode(text).length > (contacts.has(ch)?150:byteLimit)) { $('demoNotice').textContent = `Message exceeds ${byteLimit} UTF-8 bytes`; return; }
+    try { await action('send',{destination:ch,text}); if (drafts[ch]?.trim() === text) drafts[ch]=''; syncComposer(); await refresh(); }
     catch (err) { $('demoNotice').textContent = err.message; }
     return;
   }
@@ -233,15 +245,17 @@ async function refresh() {
     $('composer').querySelector('button').textContent='Send';
     $('draft').placeholder='Type a message…';
     $('demoNotice').textContent=radioReady ? `${byteLimit} UTF-8 bytes maximum` : 'Connect a companion to send and receive.';
-    const next=JSON.stringify(state.channels);
+    const next=JSON.stringify([state.channels,state.contacts]);
     if (next!==signature) {
       signature=next;
       const prior=selected;
       channels.length=0;
       state.channels.forEach(ch=>{channels[ch.id]=ch.name;});
-      data=state.channels.flatMap(ch=>ch.messages).sort((a,b)=>a[1]-b[1] || a[4]-b[4]);
+      contacts.clear(); (state.contacts||[]).forEach(c=>contacts.set(c.id,c));
+      data=[...state.channels,...contacts.values()].flatMap(ch=>ch.messages).sort((a,b)=>a[1]-b[1] || a[4]-b[4]);
       if (prior) {selected=data.find(m=>m[0]===prior[0] && m[4]===prior[4]) || null; if (!selected) $('reader').hidden=true;}
-      if (!channels[activeChannel]) activeChannel=state.channels[0]?.id ?? 0;
+      if (!title(activeChannel)) activeChannel=state.channels[0]?.id ?? (mode==='chat' ? contacts.keys().next().value : 0) ?? 0;
+      if (!channels[lastChannel]) lastChannel=state.channels[0]?.id ?? 0;
       view(mode);
     } else syncComposer();
   } catch(err) { if (live) { radioReady=false; syncComposer(); $('connection').textContent=err.message; } }
@@ -332,3 +346,10 @@ async function loadSettings() {
 }
 $('radio').addEventListener('close',()=>{advanced.replaceChildren();settingsSignature='';$('newPin').value='';});
 setInterval(()=>{loadSettings().catch(()=>{});},1000);
+
+for (const [id,op] of [['roomJoin','room-login'],['roomLeave','room-logout']]) $(id).onclick=async()=>{
+  const destination=channel(), password=$('roomPassword').value;
+  $('roomPassword').value='';
+  try { await action(op,{destination,password}); if(channel()===destination) $('roomStatus').textContent=op==='room-login'?'Login requested':'Logged out'; await refresh(); }
+  catch(e){if(channel()===destination) $('roomStatus').textContent=e.message;}
+};
