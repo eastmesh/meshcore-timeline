@@ -33,6 +33,7 @@ let data = [
   [1,470,'Lee','Heading up from the trailhead.'], [1,475,'Maya','I can see the southern track from here.'], [1,479,'Sam','Thanks, I’ll take the northern route.']
 ];
 let mode = 'chat', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1;
+let cueTime=null, cueMessageKey=null, playheadTime=null, playbackRunning=false, playbackQueue=[], playbackIndex=-1, playbackTimer=0;
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
@@ -51,6 +52,28 @@ function updateZoomLevel() {
 let activeChannel = 0;
 const contacts = new Map();
 const trackKind = id => contacts.get(id)?.kind || 'channel';
+const messageKey = m => `${trackKey(trackKind(m[0]),m[0])}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
+function visibleTrackKeys() { return new Set([...$('board').querySelectorAll('.row[data-track-key]')].map(row=>row.dataset.trackKey)); }
+function updatePlaybackMarkers() {
+  const board=$('board'),hasCue=Number.isFinite(cueTime),hasPlayhead=Number.isFinite(playheadTime);
+  board.classList.toggle('has-cue',hasCue);board.classList.toggle('has-playhead',hasPlayhead);
+  for(const lane of board.querySelectorAll('.lane')) {
+    const width=lane.clientWidth;
+    if(hasCue) lane.style.setProperty('--cue-x',`${(cueTime-start)/span*width}px`);
+    if(hasPlayhead) lane.style.setProperty('--playhead-x',`${(playheadTime-start)/span*width}px`);
+  }
+}
+function syncPlaybackControls() {
+  if(!$('playToggle')) return;
+  $('cueLabel').textContent=Number.isFinite(cueTime)?`Cue ${clock(cueTime)}`:'Cue —';
+  $('playToggle').setAttribute('aria-pressed',String(playbackRunning));
+  $('playToggle').setAttribute('aria-label',playbackRunning?'Pause message playback':'Play messages from cue');
+  $('playToggle').title=playbackRunning?'Pause message playback':'Play messages from cue · visual only';
+  $('playToggle').querySelector('.play-icon').hidden=playbackRunning;
+  $('playToggle').querySelector('.pause-icon').hidden=!playbackRunning;
+  $('stopPlayback').disabled=!Number.isFinite(cueTime) && !playbackRunning && playbackIndex<0;
+  updateMessageNav();
+}
 function persistHiddenTracks() {
   try { localStorage.setItem(HIDDEN_TRACKS_STORAGE,JSON.stringify([...hiddenTracks].sort())); } catch {}
 }
@@ -58,11 +81,17 @@ function updateTrackVisibilityControls() {
   $('hideTrack').disabled=hiddenTracks.has(trackKey(trackKind(channel()),channel()));
   $('showAll').disabled=!hiddenTracks.size && [...$('trackFilters').querySelectorAll('input[data-kind]')].every(input=>input.checked) && !$('trackSearch').value;
 }
+function invalidatePlaybackQueue() {
+  if(playbackRunning) pausePlayback();
+  playbackQueue=[];playbackIndex=-1;syncPlaybackControls();
+}
 function hideSelectedTrack() {
+  invalidatePlaybackQueue();
   hiddenTracks.add(trackKey(trackKind(channel()),channel()));
   persistHiddenTracks();timeline();
 }
 function showAllTracks() {
+  invalidatePlaybackQueue();
   hiddenTracks.clear();persistHiddenTracks();
   for(const input of $('trackFilters').querySelectorAll('input[data-kind]')) input.checked=true;
   $('trackSearch').value='';timeline();
@@ -155,20 +184,26 @@ function syncTrackingControls() {
   else if(liveFrame){cancelAnimationFrame(liveFrame);liveFrame=0;}
 }
 function setFollow(enabled) {
+  if(playbackRunning) pausePlayback();
   followLive=enabled;
   liveTrack=false;
   syncTrackingControls();
   if(enabled) timeline();
 }
 function setLiveTrack(enabled) {
+  if(enabled) {
+    if(playbackRunning) pausePlayback();
+    cueTime=null;cueMessageKey=null;playheadTime=null;playbackQueue=[];playbackIndex=-1;
+  }
   liveTrack=enabled && live;
   followLive=false;
   liveLastSecond=-1;
-  syncTrackingControls();
+  syncTrackingControls();syncPlaybackControls();
   timeline();
 }
 function zoom(next, fraction = .5) {
-  setFollow(false);
+  followLive=false;
+  syncTrackingControls();
   next = Math.max(20, Math.min(86400*7, next));
   start += (span - next) * fraction;
   span = next;
@@ -177,6 +212,11 @@ function messagesForActiveTrack() {
   return data.filter(m=>m[0]===channel()).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
 }
 function updateMessageNav() {
+  if(playbackQueue.length && playbackIndex>=0) {
+    $('previousMessage').disabled=playbackIndex<=0;
+    $('nextMessage').disabled=playbackIndex>=playbackQueue.length-1;
+    return;
+  }
   const messages=messagesForActiveTrack();
   const index=selected && selected[0]===channel() ? messages.findIndex(m=>m===selected || (m[4]!=null && m[4]===selected[4])) : -1;
   $('previousMessage').disabled=!messages.length || index===0;
@@ -190,6 +230,70 @@ function jumpMessage(direction) {
   if(targetIndex<0 || targetIndex>=messages.length) return;
   inspect([messages[targetIndex]],messages[targetIndex]);
 }
+function setCuePoint() {
+  if(playbackRunning) pausePlayback();
+  const keys=visibleTrackKeys();
+  const selectedVisible=selected && keys.has(trackKey(trackKind(selected[0]),selected[0]));
+  cueTime=selectedVisible?selected[1]:start;
+  cueMessageKey=selectedVisible?messageKey(selected):null;
+  playheadTime=cueTime;playbackQueue=[];playbackIndex=-1;
+  setFollow(false);
+  if(cueTime<start || cueTime>=start+span) start=cueTime;
+  $('timelineNotice').hidden=true;
+  timeline();syncPlaybackControls();
+}
+function playbackMessagesFromCue() {
+  const keys=visibleTrackKeys();
+  return data.filter(m=>keys.has(trackKey(trackKind(m[0]),m[0])) && m[1]>=cueTime)
+    .sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
+}
+function showPlaybackMessage(message) {
+  playheadTime=message[1];selected=message;
+  if(message[1]<start || message[1]>=start+span) start=message[1]-span*.2;
+  timeline();read([message],message);updatePlaybackMarkers();
+}
+function pausePlayback() {
+  if(playbackTimer){clearInterval(playbackTimer);playbackTimer=0;}
+  playbackRunning=false;syncPlaybackControls();
+}
+function advancePlayback() {
+  const next=playbackIndex+1;
+  if(next>=playbackQueue.length) {
+    pausePlayback();$('timelineNotice').textContent='Playback reached the last visible message.';$('timelineNotice').hidden=false;return;
+  }
+  playbackIndex=next;showPlaybackMessage(playbackQueue[playbackIndex]);
+}
+function togglePlayback() {
+  if(playbackRunning){pausePlayback();return;}
+  if(!Number.isFinite(cueTime)) setCuePoint();
+  setFollow(false);
+  if(!playbackQueue.length) playbackQueue=playbackMessagesFromCue();
+  if(!playbackQueue.length) {
+    $('timelineNotice').textContent='No visible messages at or after the cue point.';$('timelineNotice').hidden=false;return;
+  }
+  if(playbackIndex<0 || playbackIndex>=playbackQueue.length-1) {
+    playbackIndex=cueMessageKey?playbackQueue.findIndex(m=>messageKey(m)===cueMessageKey):-1;
+    if(playbackIndex<0) playbackIndex=playbackQueue.findIndex(m=>m[1]>=cueTime);
+  }
+  if(playbackIndex<0){$('timelineNotice').textContent='No visible messages at or after the cue point.';$('timelineNotice').hidden=false;return;}
+  showPlaybackMessage(playbackQueue[playbackIndex]);
+  playbackRunning=true;syncPlaybackControls();
+  playbackTimer=window.setInterval(advancePlayback,2500);
+}
+function stopPlayback() {
+  if(playbackTimer){clearInterval(playbackTimer);playbackTimer=0;}
+  playbackRunning=false;playbackQueue=[];playbackIndex=-1;playheadTime=cueTime;selected=null;
+  $('reader').hidden=true;$('timelineNotice').hidden=true;
+  timeline();syncPlaybackControls();
+}
+function seekPlayback(direction) {
+  if(playbackQueue.length && playbackIndex>=0) {
+    const target=playbackIndex+direction;
+    if(target<0 || target>=playbackQueue.length) return;
+    playbackIndex=target;showPlaybackMessage(playbackQueue[target]);return;
+  }
+  jumpMessage(direction);
+}
 function inspect(group, message) {
   setFollow(false);
   selectTrack(group[0][0],false);
@@ -198,6 +302,7 @@ function inspect(group, message) {
   if (span > target) span=target;
   if(message) start=message[1]-span/2;
   else start=(first+last)/2-span/2;
+  if(message) selected=message;
   timeline();
   read(group, message);
 }
@@ -272,26 +377,40 @@ function timeline() {
       if(stack<0){stack=stackEnds.length;stackEnds.push(item.right);}else stackEnds[stack]=item.right;
       item.stack=stack;
     }
-    const maxStack=Math.max(0,stackEnds.length-1);
-    lane.parentElement.style.minHeight=`${Math.max(160,159+maxStack*18)}px`;
+    const stackHeights=[],stackClips=[];
     for(const {message:m,x,stack} of placed) {
       const b=element('button',`${m[2]} · ${m[3]}`,'clip');
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
-      b.style.top=`${9+stack*18}px`;b.style.zIndex=String(20+stack);
+      b.style.top='9px';b.style.zIndex=String(m===selected?10000:20+stack);
       b.classList.toggle('bubble-left',x+bubbleWidth>lane.clientWidth);
       b.messages=[m];b.visibleMessages=[m];
       b.dataset.timelineKey=`${i}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
+      b.dataset.stack=String(stack);
       const previous=oldPositions.get(b.dataset.timelineKey);
       if(animateFollow && previous!==undefined){b.style.left=`${previous}px`;followTargets.push([b,`${(m[1]-start)/span*100}%`]);}
       b.title=m[3];b.setAttribute('aria-current',String(m===selected));
-      b.onclick=()=>inspect([m],m);
+      b.onclick=()=>{
+        for(const clip of lane.querySelectorAll('.clip')) clip.style.zIndex=String(20+Number(clip.dataset.stack||0));
+        b.style.zIndex='10000';
+        inspect([m],m);
+      };
       lane.append(b);
+      stackHeights[stack]=Math.max(stackHeights[stack]||0,b.offsetHeight);
+      (stackClips[stack] ||= []).push(b);
     }
+    let stackTop=9;
+    for(let stack=0;stack<stackHeights.length;stack++) {
+      for(const clip of stackClips[stack]||[]) clip.style.top=`${stackTop}px`;
+      stackTop+=stackHeights[stack]+8;
+    }
+    lane.parentElement.style.minHeight=`${Math.max(160,stackTop+9)}px`;
   });
   board.scrollLeft=liveTrack?board.scrollWidth:left;
   board.scrollTop=top;
   if(followTargets.length) requestAnimationFrame(()=>followTargets.forEach(([el,target])=>{if(el.isConnected)el.style.left=target;}));
   updateMessageNav();
+  updatePlaybackMarkers();
+  syncPlaybackControls();
   updateZoomLevel();
   updateTrackVisibilityControls();
   if(liveTrack) scheduleLiveFrame();
@@ -361,8 +480,11 @@ $('composer').onsubmit = async e => {
 };
 $('followToggle').onclick=()=>setFollow(!followLive);
 $('liveToggle').onclick=()=>setLiveTrack(!liveTrack);
-$('previousMessage').onclick=()=>jumpMessage(-1);
-$('nextMessage').onclick=()=>jumpMessage(1);
+$('previousMessage').onclick=()=>seekPlayback(-1);
+$('nextMessage').onclick=()=>seekPlayback(1);
+$('setCue').onclick=setCuePoint;
+$('playToggle').onclick=togglePlayback;
+$('stopPlayback').onclick=stopPlayback;
 $('hideTrack').onclick=hideSelectedTrack;
 $('showAll').onclick=showAllTracks;
 $('controls').onclick = e => {
@@ -382,14 +504,13 @@ $('controls').onclick = e => {
   }
   if (op) timeline();
 };
-$('trackFilters').onchange = timeline;
-$('trackSearch').oninput = timeline;
+$('trackFilters').onchange = () => {invalidatePlaybackQueue();timeline();};
+$('trackSearch').oninput = () => {invalidatePlaybackQueue();timeline();};
 const board = $('board');
 board.addEventListener('wheel', e => {
   const lane=e.target.closest('.lane');
   if(!lane || !e.deltaY || (!e.ctrlKey && !e.metaKey) || e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)) return;
   e.preventDefault();
-  setFollow(false);
   const r=lane.getBoundingClientRect();
   zoom(span*(e.deltaY<0?1/1.25:1.25),(e.clientX-r.left)/r.width);
   timeline();
@@ -433,7 +554,10 @@ function closeReader() {
   else $('board').focus();
 }
 $('close').onclick = closeReader;
-document.addEventListener('keydown',e => { if(e.key === 'Escape' && mode === 'timeline') closeReader(); });
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape' && mode==='timeline') closeReader();
+  if(e.code==='Space' && mode==='timeline' && !e.repeat && !e.target.closest('input,textarea,button,select,[contenteditable="true"]')) {e.preventDefault();togglePlayback();}
+});
 chat();
 
 async function action(op, fields={}) {
