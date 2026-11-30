@@ -41,7 +41,7 @@ install -d "$(dirname "$unit")"
 printf '%s\n' "$bind" > "$config/bind"
 cat > "$unit" <<EOF
 [Unit]
-Description=EastMesh MeshCore web client
+Description=Farscape MeshCore companion service
 StartLimitIntervalSec=0
 [Service]
 Environment=XDG_DATA_HOME=%h/.local/state/meshcore-web

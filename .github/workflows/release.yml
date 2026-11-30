@@ -30,7 +30,7 @@ jobs:
         run: |
           d=$BIN-${GITHUB_REF_NAME}-linux-x86_64
           mkdir -p "$d"
-          cp target/release/$BIN README.md INSTALL.md EASTMESH.md LICENSE THIRD-PARTY-NOTICES.txt "$d/"
+          cp target/release/$BIN README.md INSTALL.md EASTMESH.md LICENSE THIRD-PARTY-NOTICES.txt assets/fonts/Lora-OFL.txt "$d/"
           tar czf "$d.tar.gz" "$d"
       - uses: actions/upload-artifact@v4
         with: { name: linux-web-service, path: "meshcore-rust-client-*-linux-x86_64.tar.gz" }
@@ -51,7 +51,7 @@ jobs:
         run: |
           tag=${GITHUB_REF_NAME}
           cat > notes.md <<EOF
-          **EastMesh MeshCore Web Client** is a web-only client and companion-radio service. Open it in a browser on the host or trusted LAN.
+          **Farscape** is a web-only client and companion-radio service. Open it in a browser on the host or trusted LAN.
 
           > Independent open-source software, compatible with MeshCore radios. Not affiliated with or endorsed by the MeshCore project.
 
@@ -60,4 +60,4 @@ jobs:
 
           The service has no login or TLS. Do not expose it to untrusted networks or the public internet. Verify the archive with \`SHA256SUMS.txt\`. Licensed under GPL-3.0-only; see \`THIRD-PARTY-NOTICES.txt\`.
           EOF
-          gh release create "$tag" dist/* --title "EastMesh MeshCore Web Client $tag" --notes-file notes.md --generate-notes
+          gh release create "$tag" dist/* --title "Farscape $tag" --notes-file notes.md --generate-notes

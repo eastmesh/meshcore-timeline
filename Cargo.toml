@@ -2,7 +2,7 @@
 name = "meshcore-web"
 version = "0.3.3"
 edition = "2021"
-description = "EastMesh MeshCore web client for companion radios over USB serial, Bluetooth LE, or TCP"
+description = "Farscape web client for MeshCore companion radios over USB serial, Bluetooth LE, or TCP"
 license = "GPL-3.0-only"
 
 [[bin]]

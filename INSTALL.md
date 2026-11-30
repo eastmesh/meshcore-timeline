@@ -1,4 +1,4 @@
-# Install EastMesh MeshCore Web Client
+# Install Farscape
 
 This is a **web-only** application. The companion service runs on the host connected to the radio; use a browser to access Chat, Timeline, and settings. There is no native desktop message window.
 

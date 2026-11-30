@@ -8,7 +8,7 @@ mod util;
 mod web;
 
 /// User-visible application name. "MeshCore" is used only to say what the app works with.
-pub const APP_NAME: &str = "EastMesh MeshCore Web Client";
+pub const APP_NAME: &str = "Farscape";
 /// Shown wherever the app is presented, so it is never mistaken for the official app.
 pub const DISCLAIMER: &str = "Independent open-source software, compatible with MeshCore radios. \
 Not affiliated with or endorsed by the MeshCore project.";

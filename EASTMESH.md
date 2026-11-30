@@ -1,4 +1,4 @@
-# EastMesh MeshCore Web Client
+# Farscape
 
 This project is a web-only MeshCore companion service. The browser is the UI; the host process connects to the radio and serves Chat, Timeline, and settings.
 

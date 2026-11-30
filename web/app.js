@@ -6,7 +6,7 @@ const TRACK_COLOR_STORAGE = 'meshcore.timeline.track-colors.v1';
 const HIDDEN_TRACKS_STORAGE = 'meshcore.timeline.hidden-tracks.v1';
 const TRACK_ORDER_STORAGE = 'meshcore.timeline.track-order.v1';
 const TRACK_HEIGHT_STORAGE = 'meshcore.timeline.track-height.v1';
-let trackColorOverrides = {}, hiddenTracks = new Set(), trackOrder=[];
+let trackColorOverrides = {}, hiddenTracks = new Set(), trackOrder=[], showAllOverride=false;
 let trackHeightScale=1;
 try {
   const saved=JSON.parse(localStorage.getItem(TRACK_COLOR_STORAGE)||'{}');
@@ -89,7 +89,12 @@ function persistHiddenTracks() {
   try { localStorage.setItem(HIDDEN_TRACKS_STORAGE,JSON.stringify([...hiddenTracks].sort())); } catch {}
 }
 function updateTrackVisibilityControls() {
-  $('showAll').disabled=!hiddenTracks.size && [...$('trackFilters').querySelectorAll('input[data-kind]')].every(input=>input.checked) && !$('trackSearch').value;
+  const button=$('showAll');
+  button.disabled=false;
+  button.setAttribute('aria-pressed',String(showAllOverride));
+  button.setAttribute('aria-label',showAllOverride?'Show all tracks is on; restore hidden tracks':'Show all tracks');
+  button.title=showAllOverride?'Showing hidden tracks; click to restore hiding':hiddenTracks.size?'Hidden tracks excluded; click to show all':'Show all tracks';
+  button.classList.toggle('has-hidden-tracks',!showAllOverride && hiddenTracks.size>0);
 }
 function invalidatePlaybackQueue() {
   if(playbackRunning) pausePlayback();
@@ -121,14 +126,14 @@ function setTrackHeight(scale,persist=true) {
   timeline();
 }
 function hideTrack(kind,id) {
-  hiddenTracks.add(trackKey(kind,id));
+  const key=trackKey(kind,id);
+  if(hiddenTracks.has(key)) hiddenTracks.delete(key); else hiddenTracks.add(key);
   persistHiddenTracks();timeline();
 }
 function showAllTracks() {
   invalidatePlaybackQueue();
-  hiddenTracks.clear();persistHiddenTracks();
-  for(const input of $('trackFilters').querySelectorAll('input[data-kind]')) input.checked=true;
-  $('trackSearch').value='';timeline();
+  showAllOverride=!showAllOverride;
+  timeline();
 }
 
 const title = id => contacts.get(id)?.name || channels[id];
@@ -408,7 +413,9 @@ function timeline() {
       picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value));
       picker.addEventListener('change',()=>applyTrackColor(kind,i,picker.value,true));
       const hide=element('button','','track-hide');
-      hide.type='button';hide.title=`Hide track: ${label}`;hide.setAttribute('aria-label',`Hide track: ${label}`);
+      const isHidden=hiddenTracks.has(key);
+      hide.type='button';hide.title=`${isHidden?'Unhide':'Hide'} track: ${label}`;hide.setAttribute('aria-label',`${isHidden?'Unhide':'Hide'} track: ${label}`);
+      hide.setAttribute('aria-pressed',String(isHidden));
       hide.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><path d="m4 4 16 16"/></svg>';
       hide.onclick=e=>{e.stopPropagation();invalidatePlaybackQueue();hideTrack(kind,i);};
       header.append(title,reorder,picker,hide);r.append(header,lane);
@@ -430,13 +437,17 @@ function timeline() {
   const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id)),knownKeys=new Set(allTrackKeys);
   trackOrder=[...trackOrder.filter(key=>knownKeys.has(key)),...allTrackKeys.filter(key=>!trackOrder.includes(key))];
   const matching=allTracks.filter(t=>kinds.has(t.kind) && t.name.toLowerCase().includes(query));
-  const tracks=matching.filter(t=>data.some(m=>m[0]===t.id) && !hiddenTracks.has(trackKey(t.kind,t.id))).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
+  const tracks=matching.filter(t=>data.some(m=>m[0]===t.id) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
   if(!tracks.length) {
     const hasMessages=matching.some(t=>data.some(m=>m[0]===t.id));
     board.append(element('p',hasMessages?'All tracks with messages are hidden. Use Show all to restore them.':'No tracks have messages yet.','muted'));
   }
   tracks.forEach(({name,id:i,kind}) => {
     const lane=row(kind==='channel'?name:`${kind==='dm'?'DM':'Room'} · ${name}`,i,kind);
+    const rowHeight=160*trackHeightScale;
+    lane.parentElement.style.height=`${rowHeight}px`;
+    lane.parentElement.style.minHeight=`${rowHeight}px`;
+    lane.style.setProperty('--track-row-height',`${rowHeight}px`);
     const bubbleWidth=Math.min(340,Math.max(0,window.innerWidth-170));
     const messages=data.filter(m=>m[0]===i && m[1]>=start && m[1]<start+span).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
     const placed=messages.map(message=>{
@@ -450,6 +461,7 @@ function timeline() {
       if(stack<0){stack=stackEnds.length;stackEnds.push(item.right);}else stackEnds[stack]=item.right;
       item.stack=stack;
     }
+    lane.style.setProperty('--track-clip-height',`${Math.max(44,Math.min(150,rowHeight-18-Math.max(0,stackEnds.length-1)*8))}px`);
     const stackHeights=[],stackClips=[];
     for(const {message:m,x,stack} of placed) {
       const b=element('button',`${m[2]} · ${m[3]}`,'clip');
@@ -472,11 +484,13 @@ function timeline() {
       (stackClips[stack] ||= []).push(b);
     }
     let stackTop=9;
+    const maxClipHeight=Math.max(0,...stackHeights);
+    const lastTop=Math.max(0,stackHeights.reduce((sum,h)=>sum+h+8,0)-(stackHeights.at(-1)||0)-8);
+    const spacingScale=lastTop ? Math.min(1,Math.max(0,(rowHeight-18-maxClipHeight)/lastTop)) : 1;
     for(let stack=0;stack<stackHeights.length;stack++) {
-      for(const clip of stackClips[stack]||[]) clip.style.top=`${stackTop}px`;
+      for(const clip of stackClips[stack]||[]) clip.style.top=`${9+(stackTop-9)*spacingScale}px`;
       stackTop+=stackHeights[stack]+8;
     }
-    lane.parentElement.style.minHeight=`${Math.max(160*trackHeightScale,stackTop+9)}px`;
   });
   board.scrollLeft=liveTrack?board.scrollWidth:left;
   board.scrollTop=top;

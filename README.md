@@ -1,4 +1,4 @@
-# EastMesh MeshCore Web Client
+# Farscape
 
 A **web-only** MeshCore companion client and host service. Open it in any browser on the host or trusted LAN. Chat and the DAW-inspired conversation timeline share one live companion backend and one composer. Supports USB serial, Bluetooth LE, and TCP companions, subject to host OS and firmware support.
 
