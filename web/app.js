@@ -7,11 +7,12 @@ let data = [
   [0,295,'Lee','Copy, receiving you clearly.'], [2,325,'Jo','Heading back to base.'],
   [1,470,'Lee','Heading up from the trailhead.'], [1,475,'Maya','I can see the southern track from here.'], [1,479,'Sam','Thanks, I’ll take the northern route.']
 ];
-let mode = 'chat', start = 0, span = 600, latest = 600, selected = null, followLive = true;
+let mode = 'chat', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1;
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:false}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toISOString().slice(11,19);
+const tickLabel = (t,now=false) => now ? `NOW · ${clock(Date.now()/1000)}` : span>=86400 && live ? new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(t);
 let activeChannel = 0;
 const contacts = new Map();
 
@@ -89,11 +90,26 @@ function newestTime(id) {
   for(const m of data) if(m[0]===id && Number.isFinite(m[1])) time=Math.max(time,m[1]);
   return time;
 }
+function syncTrackingControls() {
+  $('followToggle').setAttribute('aria-pressed',String(followLive));
+  $('followToggle').textContent=followLive?'Following latest':'Follow latest';
+  $('liveToggle').setAttribute('aria-pressed',String(liveTrack));
+  $('board').classList.toggle('live-tracking',liveTrack);
+  if(liveTrack) scheduleLiveFrame();
+  else if(liveFrame){cancelAnimationFrame(liveFrame);liveFrame=0;}
+}
 function setFollow(enabled) {
   followLive=enabled;
-  $('followToggle').setAttribute('aria-pressed',String(enabled));
-  $('followToggle').textContent=enabled?'Following latest':'Follow latest';
+  liveTrack=false;
+  syncTrackingControls();
   if(enabled) timeline();
+}
+function setLiveTrack(enabled) {
+  liveTrack=enabled && live;
+  followLive=false;
+  liveLastSecond=-1;
+  syncTrackingControls();
+  timeline();
 }
 function zoom(next, fraction = .5) {
   setFollow(false);
@@ -145,14 +161,16 @@ function read(group, message) {
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
   const oldPositions=new Map([...board.querySelectorAll('.clip[data-timeline-key],.tick[data-timeline-key]')].map(el=>[el.dataset.timelineKey,el.offsetLeft]));
-  const animateFollow=followLive;
-  if(followLive){const newest=newestTime(channel());if(Number.isFinite(newest))start=newest-span*.82;}
+  const animateFollow=followLive && !liveTrack;
+  if(liveTrack) start=Date.now()/1000-span;
+  else if(followLive){const newest=newestTime(channel());if(Number.isFinite(newest))start=newest-span*.82;}
   const followTargets=[];
   board.replaceChildren();
   function row(label, i) {
     const r = element('div','','row'), lane = element('div','','lane');
     const title = element(i === undefined ? 'div' : 'button',label,'name');
     if (i !== undefined) {
+      r.style.setProperty('--track',colors[i%colors.length]);
       title.dataset.channel = i;
       title.setAttribute('aria-pressed', String(i === channel()));
       title.onclick = () => selectTrack(i);
@@ -162,9 +180,11 @@ function timeline() {
     r.append(title,lane); board.append(r); return lane;
   }
   const ruler = row('Local time');
-  for(let i=0;i<5;i++) {
-    const tick=element('time',(span>=86400 && live ? new Date((start+i*span/5)*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(start+i*span/5)),'tick');
-    tick.dataset.timelineKey=`tick:${i}`; const target=`${i*20}%`, prev=oldPositions.get(tick.dataset.timelineKey);
+  for(let i=0;i<=5;i++) {
+    const time=start+i*span/5;
+    const tick=element('time',tickLabel(time,liveTrack && i===5),'tick');
+    tick.dataset.timelineKey=`tick:${i}`;tick.dataset.tickIndex=String(i);tick.classList.toggle('now-marker',liveTrack && i===5);
+    const target=`${i*20}%`,prev=oldPositions.get(tick.dataset.timelineKey);
     if(animateFollow && prev!==undefined){tick.style.left=`${prev}px`;followTargets.push([tick,target]);}else tick.style.left=target;
     ruler.append(tick);
   }
@@ -181,23 +201,60 @@ function timeline() {
       if (prev && m[1] - prev[0][1] < span * .17) prev.push(m); else groups.push([m]);
     }
     for (const group of groups) {
-      const m = group[0], b = element('button',group.length > 1 ? `${group.length} messages` : `${m[2]} · ${m[3]}`,'clip');
-      // Leave room for a legible hit target near the right edge without changing its time anchor.
-      b.style.width = `min(16%, calc(100% - ${(m[1]-start)/span*100}%))`;
-      b.messages = group;
+      const m=group[0],b=element('button',group.length>1?`${group.length} messages`:`${m[2]} · ${m[3]}`,'clip');
+      const x=(m[1]-start)/span*lane.clientWidth;
+      const bubbleWidth=Math.min(340,Math.max(0,window.innerWidth-170));
+      b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
+      b.classList.toggle('bubble-left',x+bubbleWidth>lane.clientWidth);
+      b.messages=group;b.visibleMessages=group;
       b.dataset.timelineKey=`${i}:${group.map(m=>m[4] ?? `${m[1]}-${m[2]}-${m[3]}`).join(',')}`;
-      const target=`${(m[1]-start)/span*100}%`, previous=oldPositions.get(b.dataset.timelineKey);
-      if(animateFollow && previous!==undefined){b.style.left=`${previous}px`;followTargets.push([b,target]);}else b.style.left=target;
-      b.title = group.length === 1 ? m[3] : `${group.length} nearby messages`;
+      const previous=oldPositions.get(b.dataset.timelineKey);
+      if(animateFollow && previous!==undefined){b.style.left=`${previous}px`;followTargets.push([b,`${(m[1]-start)/span*100}%`]);}
+      b.title=group.length===1?m[3]:`${group.length} nearby messages`;
       b.setAttribute('aria-current',String(group.includes(selected)));
-      b.onclick = () => inspect(group,group.length === 1 ? m : null);
+      b.onclick=()=>{const messages=b.visibleMessages||group;inspect(messages,messages.length===1?messages[0]:null);};
       lane.append(b);
     }
   });
-  board.scrollLeft = left;
-  board.scrollTop = top;
+  board.scrollLeft=liveTrack?board.scrollWidth:left;
+  board.scrollTop=top;
   if(followTargets.length) requestAnimationFrame(()=>followTargets.forEach(([el,target])=>{if(el.isConnected)el.style.left=target;}));
   updateMessageNav();
+  if(liveTrack) scheduleLiveFrame();
+}
+function scheduleLiveFrame() {
+  if(liveTrack && mode==='timeline' && !liveFrame) liveFrame=requestAnimationFrame(updateLiveFrame);
+}
+function updateLiveFrame() {
+  liveFrame=0;
+  if(!liveTrack || mode!=='timeline') return;
+  const now=Date.now()/1000;
+  start=now-span;
+  const board=$('board');
+  for(const lane of board.querySelectorAll('.lane')) {
+    const width=lane.clientWidth;
+    for(const clip of lane.querySelectorAll('.clip')) {
+      const visible=clip.messages.filter(m=>m[1]>=start && m[1]<now);
+      clip.hidden=!visible.length;
+      clip.visibleMessages=visible;
+      if(!visible.length) continue;
+      const message=visible[0],x=(message[1]-start)/span*width;
+      clip.style.left=`${x}px`;
+      clip.classList.toggle('bubble-left',x+clip.offsetWidth>width);
+      clip.textContent=visible.length>1?`${visible.length} messages`:`${message[2]} · ${message[3]}`;
+      clip.title=visible.length===1?message[3]:`${visible.length} nearby messages`;
+    }
+  }
+  const second=Math.floor(now);
+  if(second!==liveLastSecond) {
+    liveLastSecond=second;
+    for(const tick of board.querySelectorAll('.tick[data-tick-index]')) {
+      const i=Number(tick.dataset.tickIndex);
+      tick.textContent=tickLabel(start+i*span/5,i===5);
+    }
+  }
+  board.scrollLeft=board.scrollWidth;
+  liveFrame=requestAnimationFrame(updateLiveFrame);
 }
 function view(next) {
   mode = next;
@@ -229,6 +286,7 @@ $('composer').onsubmit = async e => {
   if (mode === 'chat') chat(); else { syncComposer(); timeline(); }
 };
 $('followToggle').onclick=()=>setFollow(!followLive);
+$('liveToggle').onclick=()=>setLiveTrack(!liveTrack);
 $('previousMessage').onclick=()=>jumpMessage(-1);
 $('nextMessage').onclick=()=>jumpMessage(1);
 $('controls').onclick = e => {
@@ -313,6 +371,7 @@ async function refresh() {
     if (!response.ok) throw Error('Radio server unavailable');
     const state = await response.json();
     if (!live) { live=true; latest=Math.floor(Date.now()/1000); start=latest-span*.82; selected=null; $('reader').hidden=true; drafts.fill(''); }
+    $('liveToggle').disabled=!live;
     $('connection').textContent=state.connection;
     $('connectionDetail').textContent=state.connection;
     $('forget').hidden=!state.remembered;
