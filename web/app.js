@@ -24,44 +24,15 @@ function openConversation(id) {
   $('roomStatus').textContent='';
   chat();
 }
-function recentConversations() {
-  const latest = new Map();
-  for (const [id, time] of data) {
-    if (title(id) && time > (latest.get(id) ?? -Infinity)) latest.set(id, time);
-  }
-  return [...latest].sort(([a, at], [b, bt]) => bt - at || a - b).slice(0, 8)
-    .map(([id]) => ({id, name:title(id), unread:contacts.get(id)?.unread ?? 0}));
-}
-function updatePicker() {
-  const picker=$('contactPicker');
-  const recent=recentConversations();
-  const options=[element('option',contacts.size || recent.length ? 'Choose a conversation…' : 'No conversations found')];
-  options[0].value='';
-  for (const [label,entries] of [['Recent',recent], ...[['dm','Direct messages'],['room','Rooms']].map(([kind,label])=>[label,[...contacts.values()].filter(c=>c.kind===kind).sort((a,b)=>a.name.localeCompare(b.name)||a.id-b.id)])]) {
-    if (!entries.length) continue;
-    const group=element('optgroup',''); group.label=label;
-    for (const c of entries) {const option=element('option',c.name);option.value=String(c.id);group.append(option);}
-    options.push(group);
-  }
-  picker.replaceChildren(...options);
-  picker.disabled=contacts.size===0 && recent.length===0;
-  picker.value=String(activeChannel);
-  if(picker.selectedIndex<0) picker.value='';
-}
-$('contactPicker').onchange=()=>{
-  const val=$('contactPicker').value;
-  if(val!=='' && title(Number(val))) openConversation(Number(val));
-};
 function sidebar() {
   const query = $('search').value.trim().toLowerCase();
-  const groups = [['Recent',recentConversations().map(c=>[c.id,c.name,c.unread])], ['Channels',channels.flatMap((name,id)=>name?[[id,name,0]]:[])], ['Direct messages',[...contacts.values()].filter(c=>c.kind==='dm').map(c=>[c.id,c.name,c.unread])], ['Rooms',[...contacts.values()].filter(c=>c.kind==='room').map(c=>[c.id,c.name,c.unread])]];
-  $('conversations').replaceChildren(...groups.flatMap(([label,entries])=>{
-    const rows=entries.filter(([,name])=>name.toLowerCase().includes(query)).map(([id,name,unread])=>{
-      const b=element('button',unread?`${name} (${unread})`:name);
-      b.setAttribute('aria-pressed',String(id===activeChannel));
-      b.onclick=()=>openConversation(id);return b;
-    });return rows.length?[element('h2',label),...rows]:[];
-  }));
+  const entries=channels.flatMap((name,id)=>name?[[id,name,0]]:[]);
+  const rows=entries.filter(([,name])=>name.toLowerCase().includes(query)).map(([id,name,unread])=>{
+    const b=element('button',unread?`${name} (${unread})`:name);
+    b.setAttribute('aria-pressed',String(id===activeChannel));
+    b.onclick=()=>openConversation(id);return b;
+  });
+  $('conversations').replaceChildren(...(rows.length?[element('h2','Channels'),...rows]:[element('p','No channels found.','muted')]));
 }
 function dmDelivery(status) {
   if (status === 'Pending') return 'Sending…';
@@ -72,7 +43,6 @@ function dmDelivery(status) {
 }
 function chat() {
   sidebar();
-  updatePicker();
   $('chatTitle').textContent = title(channel()) || 'No conversation';
   $('messages').replaceChildren(...data.filter(m => m[0] === channel()).map(m => {
     const outgoing = m[7] ?? (!live && m[2] === 'You');
@@ -112,6 +82,7 @@ function selectTrack(i, redraw=true) {
     label.parentElement.classList.toggle('active', active);
   }
   if (redraw && followLive) timeline();
+  else updateMessageNav();
 }
 function newestTime(id) {
   let time=-Infinity;
@@ -130,15 +101,32 @@ function zoom(next, fraction = .5) {
   start += (span - next) * fraction;
   span = next;
 }
+function messagesForActiveTrack() {
+  return data.filter(m=>m[0]===channel()).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
+}
+function updateMessageNav() {
+  const messages=messagesForActiveTrack();
+  const index=selected && selected[0]===channel() ? messages.findIndex(m=>m===selected || (m[4]!=null && m[4]===selected[4])) : -1;
+  $('previousMessage').disabled=!messages.length || index===0;
+  $('nextMessage').disabled=!messages.length || index===messages.length-1;
+}
+function jumpMessage(direction) {
+  const messages=messagesForActiveTrack();
+  if(!messages.length) return;
+  const index=selected && selected[0]===channel() ? messages.findIndex(m=>m===selected || (m[4]!=null && m[4]===selected[4])) : -1;
+  const targetIndex=index<0 ? (direction<0?messages.length-1:0) : index+direction;
+  if(targetIndex<0 || targetIndex>=messages.length) return;
+  inspect([messages[targetIndex]],messages[targetIndex]);
+}
 function inspect(group, message) {
+  setFollow(false);
   selectTrack(group[0][0],false);
   const first = group[0][1], last = group.at(-1)[1];
   const target = message ? 90 : Math.max(30, (last - first) * 1.4);
-  if (span > target) {
-    span = target;
-    start = (message ? message[1] : (first + last) / 2) - span / 2;
-    timeline();
-  }
+  if (span > target) span=target;
+  if(message) start=message[1]-span/2;
+  else start=(first+last)/2-span/2;
+  timeline();
   read(group, message);
 }
 function read(group, message) {
@@ -152,6 +140,7 @@ function read(group, message) {
     b.onclick = () => { inspect(group,m); $('reply').focus(); }; return b;
   }) : []));
   for (const b of $('board').querySelectorAll('.clip')) b.setAttribute('aria-current', String(b.messages.includes(selected)));
+  updateMessageNav();
 }
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
@@ -208,6 +197,7 @@ function timeline() {
   board.scrollLeft = left;
   board.scrollTop = top;
   if(followTargets.length) requestAnimationFrame(()=>followTargets.forEach(([el,target])=>{if(el.isConnected)el.style.left=target;}));
+  updateMessageNav();
 }
 function view(next) {
   mode = next;
@@ -239,6 +229,8 @@ $('composer').onsubmit = async e => {
   if (mode === 'chat') chat(); else { syncComposer(); timeline(); }
 };
 $('followToggle').onclick=()=>setFollow(!followLive);
+$('previousMessage').onclick=()=>jumpMessage(-1);
+$('nextMessage').onclick=()=>jumpMessage(1);
 $('controls').onclick = e => {
   const op = e.target.dataset.op;
   if (op === 'in') zoom(span/1.5);
