@@ -17,6 +17,32 @@ const contacts = new Map();
 let lastChannel = 0;
 const title = id => contacts.get(id)?.name || channels[id];
 const channel = () => activeChannel;
+function openConversation(id) {
+  activeChannel=id;
+  if(channels[id]) lastChannel=id;
+  $('roomPassword').value='';
+  $('roomStatus').textContent='';
+  chat();
+}
+function updatePicker() {
+  const picker=$('contactPicker');
+  const options=[element('option',contacts.size ? 'Choose a DM or room…' : 'No DM contacts or rooms found')];
+  options[0].value='';
+  for (const [kind,label] of [['dm','Direct messages'],['room','Rooms']]) {
+    const entries=[...contacts.values()].filter(c=>c.kind===kind).sort((a,b)=>a.name.localeCompare(b.name)||a.id-b.id);
+    if (!entries.length) continue;
+    const group=element('optgroup',''); group.label=label;
+    for (const c of entries) {const option=element('option',c.name);option.value=String(c.id);group.append(option);}
+    options.push(group);
+  }
+  picker.replaceChildren(...options);
+  picker.disabled=contacts.size===0;
+  picker.value=contacts.has(activeChannel)?String(activeChannel):'';
+}
+$('contactPicker').onchange=()=>{
+  const val=$('contactPicker').value;
+  if(val!=='' && contacts.has(Number(val))) openConversation(Number(val));
+};
 function sidebar() {
   const query = $('search').value.trim().toLowerCase();
   const groups = [['Channels',channels.flatMap((name,id)=>name?[[id,name,0]]:[])], ['Direct messages',[...contacts.values()].filter(c=>c.kind==='dm').map(c=>[c.id,c.name,c.unread])], ['Rooms',[...contacts.values()].filter(c=>c.kind==='room').map(c=>[c.id,c.name,c.unread])]];
@@ -24,12 +50,13 @@ function sidebar() {
     const rows=entries.filter(([,name])=>name.toLowerCase().includes(query)).map(([id,name,unread])=>{
       const b=element('button',unread?`${name} (${unread})`:name);
       b.setAttribute('aria-pressed',String(id===activeChannel));
-      b.onclick=()=>{activeChannel=id;if(channels[id])lastChannel=id; $('roomPassword').value=''; $('roomStatus').textContent='';chat();};return b;
+      b.onclick=()=>openConversation(id);return b;
     });return rows.length?[element('h2',label),...rows]:[];
   }));
 }
 function chat() {
   sidebar();
+  updatePicker();
   $('chatTitle').textContent = title(channel()) || 'No conversation';
   $('messages').replaceChildren(...data.filter(m => m[0] === channel()).map(m => {
     const item = element('article', '', m[2] === 'You' ? 'outgoing' : ''); item.append(element('strong',m[2]),element('time',` · ${clock(m[1])}`),element('p',m[3])); return item;
