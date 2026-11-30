@@ -24,28 +24,37 @@ function openConversation(id) {
   $('roomStatus').textContent='';
   chat();
 }
+function recentConversations() {
+  const latest = new Map();
+  for (const [id, time] of data) {
+    if (title(id) && time > (latest.get(id) ?? -Infinity)) latest.set(id, time);
+  }
+  return [...latest].sort(([a, at], [b, bt]) => bt - at || a - b).slice(0, 8)
+    .map(([id]) => ({id, name:title(id), unread:contacts.get(id)?.unread ?? 0}));
+}
 function updatePicker() {
   const picker=$('contactPicker');
-  const options=[element('option',contacts.size ? 'Choose a DM or room…' : 'No DM contacts or rooms found')];
+  const recent=recentConversations();
+  const options=[element('option',contacts.size || recent.length ? 'Choose a conversation…' : 'No conversations found')];
   options[0].value='';
-  for (const [kind,label] of [['dm','Direct messages'],['room','Rooms']]) {
-    const entries=[...contacts.values()].filter(c=>c.kind===kind).sort((a,b)=>a.name.localeCompare(b.name)||a.id-b.id);
+  for (const [label,entries] of [['Recent',recent], ...[['dm','Direct messages'],['room','Rooms']].map(([kind,label])=>[label,[...contacts.values()].filter(c=>c.kind===kind).sort((a,b)=>a.name.localeCompare(b.name)||a.id-b.id)])]) {
     if (!entries.length) continue;
     const group=element('optgroup',''); group.label=label;
     for (const c of entries) {const option=element('option',c.name);option.value=String(c.id);group.append(option);}
     options.push(group);
   }
   picker.replaceChildren(...options);
-  picker.disabled=contacts.size===0;
-  picker.value=contacts.has(activeChannel)?String(activeChannel):'';
+  picker.disabled=contacts.size===0 && recent.length===0;
+  picker.value=String(activeChannel);
+  if(picker.selectedIndex<0) picker.value='';
 }
 $('contactPicker').onchange=()=>{
   const val=$('contactPicker').value;
-  if(val!=='' && contacts.has(Number(val))) openConversation(Number(val));
+  if(val!=='' && title(Number(val))) openConversation(Number(val));
 };
 function sidebar() {
   const query = $('search').value.trim().toLowerCase();
-  const groups = [['Channels',channels.flatMap((name,id)=>name?[[id,name,0]]:[])], ['Direct messages',[...contacts.values()].filter(c=>c.kind==='dm').map(c=>[c.id,c.name,c.unread])], ['Rooms',[...contacts.values()].filter(c=>c.kind==='room').map(c=>[c.id,c.name,c.unread])]];
+  const groups = [['Recent',recentConversations().map(c=>[c.id,c.name,c.unread])], ['Channels',channels.flatMap((name,id)=>name?[[id,name,0]]:[])], ['Direct messages',[...contacts.values()].filter(c=>c.kind==='dm').map(c=>[c.id,c.name,c.unread])], ['Rooms',[...contacts.values()].filter(c=>c.kind==='room').map(c=>[c.id,c.name,c.unread])]];
   $('conversations').replaceChildren(...groups.flatMap(([label,entries])=>{
     const rows=entries.filter(([,name])=>name.toLowerCase().includes(query)).map(([id,name,unread])=>{
       const b=element('button',unread?`${name} (${unread})`:name);
@@ -54,12 +63,26 @@ function sidebar() {
     });return rows.length?[element('h2',label),...rows]:[];
   }));
 }
+function dmDelivery(status) {
+  if (status === 'Pending') return 'Sending…';
+  if (status === 'Sent') return 'Sent · awaiting acknowledgment';
+  if (status === 'Failed') return 'Failed';
+  if (/^Delivered\(\d+\)$/.test(status)) return 'Delivered';
+  return '';
+}
 function chat() {
   sidebar();
   updatePicker();
   $('chatTitle').textContent = title(channel()) || 'No conversation';
   $('messages').replaceChildren(...data.filter(m => m[0] === channel()).map(m => {
-    const item = element('article', '', m[2] === 'You' ? 'outgoing' : ''); item.append(element('strong',m[2]),element('time',` · ${clock(m[1])}`),element('p',m[3])); return item;
+    const outgoing = m[7] ?? (!live && m[2] === 'You');
+    const item = element('article', '', outgoing ? 'outgoing' : '');
+    item.append(element('strong',m[2]),element('time',` · ${clock(m[1])}`),element('p',m[3]));
+    if (outgoing && contacts.get(channel())?.kind === 'dm') {
+      const label = dmDelivery(m[5]);
+      if (label) item.append(element('small',label,`dm-delivery${m[5] === 'Failed' ? ' failed' : ''}`));
+    }
+    return item;
   }));
   syncComposer();
   $('messages').scrollTop = $('messages').scrollHeight;

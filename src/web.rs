@@ -5,7 +5,7 @@ use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 fn web_message(id: usize, m: &crate::app::Message) -> Value {
     let timestamp = if m.ts == 0 { m.recv } else { u64::from(m.ts) };
-    json!([id,timestamp,if m.out {"You"} else {&m.author},m.text,m.id,format!("{:?}",m.status),m.snr])
+    json!([id,timestamp,if m.out {"You"} else {&m.author},m.text,m.id,format!("{:?}",m.status),m.snr,m.out])
 }
 
 fn contact_kind(kind: u8) -> Option<&'static str> {
@@ -31,12 +31,15 @@ fn decode_target(v: &Value) -> Option<Target> {
     }
 }
 fn save_target(path:&std::path::Path, target:Option<&Target>) -> std::io::Result<()> {
+    save_json(path, &target.map(encode_target).unwrap_or(Value::Null))
+}
+fn save_json(path:&std::path::Path, value:&Value) -> std::io::Result<()> {
     use std::io::Write;
     let tmp=path.with_extension("new");
     let mut opts=std::fs::OpenOptions::new(); opts.write(true).create_new(true);
     #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt; opts.mode(0o600);}
     let mut f=opts.open(&tmp)?;
-    let result=(||{ f.write_all(target.map(encode_target).unwrap_or(Value::Null).to_string().as_bytes())?; f.sync_all()?; std::fs::rename(&tmp,path) })();
+    let result=(||{ f.write_all(value.to_string().as_bytes())?; f.sync_all()?; std::fs::rename(&tmp,path) })();
     if result.is_err(){let _=std::fs::remove_file(tmp);} result
 }
 fn load_target(path:&std::path::Path)->Option<Target>{
@@ -98,6 +101,10 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
     let mut pending:Option<Target>=None;
     let mut paused=false;
     let mut retry=std::time::Instant::now();
+    let room_file=crate::util::data_dir().join("web-rooms.json");
+    let mut room_credentials: serde_json::Map<String,Value> = std::fs::read(&room_file).ok().filter(|b|b.len()<=262144).and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut room_pending = HashMap::<[u8;32],(String,String,std::time::Instant)>::new();
+    let mut attempted = std::collections::HashSet::new();
     let authority = addr.to_string();
     loop {
         app.tick();
@@ -106,6 +113,24 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
         }
         if !paused && app.conn==Conn::Disconnected && std::time::Instant::now()>=retry {
             if let Some(t)=pending.as_ref().or(saved.as_ref()){app.remotes.clear();app.connect(t.clone());retry=std::time::Instant::now()+Duration::from_secs(10);}
+        }
+        if !app.connected() { room_pending.clear(); attempted.clear(); }
+        else if let Some(me)=&app.me {
+            let identity=crate::util::hex(&me.pubkey);
+            let rooms: Vec<_>=app.contacts.iter().filter(|c|c.kind==crate::proto::ADV_ROOM).map(|c|c.pubkey).collect();
+            for pk in rooms {
+                let slot=format!("{identity}:{}",crate::util::hex(&pk));
+                if let Some((pending_slot, password, deadline))=room_pending.get(&pk) {
+                    if app.remotes.get(&pk).and_then(|r|r.logged_in).is_some() {
+                        let mut next=room_credentials.clone();next.insert(pending_slot.clone(),json!(password));
+                        if next==room_credentials || save_json(&room_file,&json!(next)).is_ok(){room_credentials=next;} else {app.toast("Could not remember room login".into());}
+                        room_pending.remove(&pk);
+                    } else if app.remotes.get(&pk).is_some_and(|r|r.busy.is_none()) || std::time::Instant::now()>=*deadline {room_pending.remove(&pk);app.remote(pk).busy=None;}
+                }
+                if let Some(pass)=room_credentials.get(&slot).and_then(Value::as_str).filter(|p|p.len()<=100 && !p.contains('\0')) {
+                    if attempted.insert(pk) { room_pending.insert(pk,(slot,pass.into(),std::time::Instant::now()+Duration::from_secs(120))); app.login(pk,pass); }
+                }
+            }
         }
         let Some(mut req) = server.recv_timeout(Duration::from_millis(50)).map_err(|e| e.to_string())? else { continue };
         let header = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str());
@@ -170,7 +195,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                     "ble" => scan.as_ref().and_then(|(s,_)|s.results.lock().unwrap().iter().find(|f|f.id==endpoint).cloned()).map(|f|Target::Ble{id:f.id,name:f.name,pin:value["pin"].as_u64().filter(|p|*p<=999999).unwrap_or(0) as u32}),
                     _ => None,
                 };
-                if let Some(t)=target { pending=Some(t.clone()); paused=false; retry=std::time::Instant::now()+Duration::from_secs(10); app.me=None; app.remotes.clear(); app.connect(t); Ok(()) } else { Err("Select a discovered device or enter a TCP IP:port") }
+                if let Some(t)=target { pending=Some(t.clone()); paused=false; retry=std::time::Instant::now()+Duration::from_secs(10); app.me=None; app.remotes.clear(); room_pending.clear(); attempted.clear(); app.connect(t); Ok(()) } else { Err("Select a discovered device or enter a TCP IP:port") }
             }
             "disconnect" => { paused=true;pending=None;app.disconnect(); Ok(()) }
             "forget" => { if save_target(&profile,None).is_ok(){saved=None;pending=None;paused=true;app.disconnect();Ok(())}else{Err("Could not clear saved companion")} }
@@ -182,8 +207,18 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                 if text("op") != "send" {
                     let pk=contact.filter(|c|c.kind==crate::proto::ADV_ROOM).ok_or("Select a room")?.pubkey;
                     let pass=text("password");
-                    if text("op")=="room-logout" { app.logout(pk); }
-                    else if pass.len()<=100 && !pass.contains('\0') { app.login(pk,pass); }
+                    let slot=format!("{}:{}",crate::util::hex(&app.me.as_ref().unwrap().pubkey),crate::util::hex(&pk));
+                    if text("op")=="room-logout" {
+                        let mut next=room_credentials.clone();
+                        if next.remove(&slot).is_some(){save_json(&room_file,&json!(next)).map_err(|_|"Could not forget room password")?;room_credentials=next;}
+                        attempted.insert(pk);room_pending.remove(&pk);app.logout(pk);
+                    }
+                    else if pass.len()<=100 && !pass.contains('\0') {
+                        if app.remotes.get(&pk).is_some_and(|r|r.busy.is_some() || r.logged_in.is_some()) {return Err("Room already logged in or login pending");}
+                        attempted.insert(pk);
+                        room_pending.insert(pk,(slot,pass.into(),std::time::Instant::now()+Duration::from_secs(120)));
+                        app.login(pk,pass);
+                    }
                     else { return Err("Invalid room password"); }
                     return Ok(());
                 }
