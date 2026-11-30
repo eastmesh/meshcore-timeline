@@ -43,7 +43,7 @@ let data = [
   [0,295,'Lee','Copy, receiving you clearly.'], [2,325,'Jo','Heading back to base.'],
   [1,470,'Lee','Heading up from the trailhead.'], [1,475,'Maya','I can see the southern track from here.'], [1,479,'Sam','Thanks, I’ll take the northern route.']
 ];
-let mode = 'chat', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1;
+let mode = 'timeline', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1;
 let cueTime=null, cueMessageKey=null, playheadTime=null, playbackRunning=false, playbackQueue=[], playbackIndex=-1, playbackTimer=0;
 let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0;
 const drafts = ['', '', ''];
@@ -400,13 +400,13 @@ function inspect(group, message) {
 }
 function read(group, message) {
   selected = message;
-  $('reader').hidden = false;
+  $('reader').hidden = true;
   $('detail').textContent = message ? `${title(message[0])} · ${message[2]} · ${clock(message[1])}` : `${title(group[0][0])} · ${group.length} messages`;
   $('body').textContent = message ? message[3] : '';
   $('reply').hidden = !message;
   $('choices').replaceChildren(...(!message ? group.map(m => {
     const b = element('button',`${clock(m[1])} · ${m[2]} · ${m[3].slice(0, 45)}`);
-    b.onclick = () => { inspect(group,m); $('reply').focus(); }; return b;
+    b.onclick = () => { inspect(group,m); }; return b;
   }) : []));
   for (const b of $('board').querySelectorAll('.clip')) b.setAttribute('aria-current', String(b.messages.includes(selected)));
   updateMessageNav();
@@ -498,6 +498,13 @@ function timeline() {
     const stackHeights=[],stackClips=[];
     for(const {message:m,x,stack} of placed) {
       const b=element('button',`${m[2]} · ${m[3]}`,'clip');
+      if(kind==='channel' && String(m[2] || '').trim()) {
+        // RemoteTerm hashes the name: fallback identity into a stable hue.
+        let hash=0; const identity=`name:${m[2]}`;
+        for(let j=0;j<identity.length;j++) hash=((hash<<5)-hash+identity.charCodeAt(j))|0;
+        const hue=Math.abs(hash)%360;
+        b.style.setProperty('--bubble-color',`hsl(${hue} 65% 50%)`);
+      }
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
       b.style.top='9px';b.style.zIndex=String(m===selected?10000:20+stack);
       b.messages=[m];b.visibleMessages=[m];
@@ -518,10 +525,13 @@ function timeline() {
       stackHeights[stack]=Math.max(stackHeights[stack]||0,b.offsetHeight);
       (stackClips[stack] ||= []).push(b);
     }
-    let stackTop=9;
-    const maxClipHeight=Math.max(0,...stackHeights);
-    const lastTop=Math.max(0,stackHeights.reduce((sum,h)=>sum+h+8,0)-(stackHeights.at(-1)||0)-8);
-    const spacingScale=lastTop ? Math.min(1,Math.max(0,(rowHeight-18-maxClipHeight)/lastTop)) : 1;
+    let stackTop=9, spacingScale=1;
+    for(const height of stackHeights) {
+      const offset=stackTop-9;
+      if(offset>0) spacingScale=Math.min(spacingScale,Math.max(0,(rowHeight-18-height)/offset));
+      stackTop+=height+8;
+    }
+    stackTop=9;
     for(let stack=0;stack<stackHeights.length;stack++) {
       for(const clip of stackClips[stack]||[]) clip.style.top=`${9+(stackTop-9)*spacingScale}px`;
       stackTop+=stackHeights[stack]+8;
@@ -748,7 +758,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape' && mode==='timeline') closeReader();
   if(e.code==='Space' && mode==='timeline' && !e.repeat && !e.target.closest('input,textarea,button,select,[contenteditable="true"]')) {e.preventDefault();togglePlayback();}
 });
-chat();
+view('timeline');
 
 async function action(op, fields={}) {
   const response = await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,...fields})});
