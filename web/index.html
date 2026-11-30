@@ -56,11 +56,17 @@ dialog::backdrop{background:#0009}.settings-header{display:flex;justify-content:
 /* Timeline: colored track headers, readable message bubbles, and a live playhead. */
 #board .row:not(:first-child){min-height:128px}#board .row:not(:first-child) .name{border-left:3px solid var(--track)}
 #board .clip{width:min(340px,calc(100vw - 170px));min-width:min(210px,calc(100vw - 170px));max-height:120px;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;font-size:18px;line-height:1.35;padding:9px 12px;border:1px solid #53616b;border-left:4px solid var(--track);border-radius:11px;background:#292f34;box-shadow:0 2px 7px #0007}
-#board .clip.bubble-left{transform:translateX(-100%)}#board .clip[aria-current=true]{background:#34454a;box-shadow:0 0 0 2px var(--track),0 3px 9px #0008}
+#board .clip.bubble-left{transform:translateX(-100%)}#board .clip[aria-current=true]{z-index:9999;background:#34454a;box-shadow:0 0 0 2px var(--track),0 3px 9px #0008}#board .clip:hover,#board .clip:focus-visible{z-index:9998}
 #board.live-tracking .clip,#board.live-tracking .tick{transition:none;will-change:left}
 #board.live-tracking .lane::after{content:"";position:absolute;z-index:4;right:0;top:0;bottom:0;width:2px;background:#f07563;pointer-events:none}
 #board.live-tracking .row:first-child .lane::before{content:"";position:absolute;z-index:5;right:-4px;top:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #f07563}
 #board .tick.now-marker{transform:translateX(-100%);color:#f28b79;font-weight:700}
+#board .row:not(:first-child) .track-header{position:sticky;left:0;z-index:2;display:flex;align-items:center;min-width:0;background:#232323}
+#board .track-header .name{position:static;left:auto;z-index:auto;flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#board .track-color{width:36px;height:36px;min-width:36px;min-height:36px;padding:3px;border:1px solid #626b73;border-radius:5px;background:#242424;cursor:pointer}
+@media(max-width:580px){#board .track-color{width:44px;height:44px;min-width:44px;min-height:44px}}
+#board .track-color::-webkit-color-swatch-wrapper{padding:2px}#board .track-color::-webkit-color-swatch{border:0;border-radius:3px}#board .track-color::-moz-color-swatch{border:0;border-radius:3px}
+#draft{border-color:var(--active-track-color,#555);background-color:color-mix(in srgb,var(--active-track-color,#555) 16%,#202020)}#destination{color:var(--active-track-color,#dedede)}
 #liveToggle[aria-pressed=true]{background:#633b35;border-color:#e68676;color:#ffe2dc}
 @media(prefers-reduced-motion:reduce){#board .clip,#board .tick{transition:none!important}}
 </style>
@@ -84,4 +90,4 @@ dialog::backdrop{background:#0009}.settings-header{display:flex;justify-content:
 </section><p class="muted settings-unavailable">Connect a companion to configure radio settings.</p></section>
 <section class="settings-page" data-settings-page="device" hidden><section id="deviceSettings" hidden><fieldset><legend>Location</legend><div class="settings-grid"><label>Latitude<input id="lat" type="number" step="any" min="-90" max="90"></label><label>Longitude<input id="lon" type="number" step="any" min="-180" max="180"></label></div><button id="saveLocation">Save location</button></fieldset><fieldset><legend>Device services</legend><label>New BLE PIN<input id="newPin" type="password" inputmode="numeric" maxlength="6" placeholder="Six digits; 0 clears"></label><button id="savePin">Set PIN</button><div class="settings-actions"><button id="readClock">Read device clock</button><span id="clockValue"></span><button id="syncClock">Sync clock</button><button id="refreshContacts">Refresh contacts</button></div></fieldset></section><p class="muted settings-unavailable">Connect a companion to view device settings.</p></section>
 <section class="settings-page" data-settings-page="advanced" hidden><section id="advanced" hidden></section><p class="muted settings-unavailable">Connect a companion to view firmware-supported advanced settings.</p></section>
-<p id="radioError" role="status" aria-live="polite"></p></dialog><script src="app.js?v=live-edge-bubbles" defer></script></html>
+<p id="radioError" role="status" aria-live="polite"></p></dialog><script src="app.js?v=individual-overlap" defer></script></html>

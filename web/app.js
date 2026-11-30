@@ -2,6 +2,26 @@
 const $ = id => document.getElementById(id);
 const channels = ['#public', '#eastmesh', '#ops'];
 const colors = ['#79bdf2', '#7cdbc2', '#f2b776'];
+const TRACK_COLOR_STORAGE = 'meshcore.timeline.track-colors.v1';
+let trackColorOverrides = {};
+try {
+  const saved=JSON.parse(localStorage.getItem(TRACK_COLOR_STORAGE)||'{}');
+  if(saved && typeof saved==='object' && !Array.isArray(saved)) trackColorOverrides=saved;
+} catch {}
+function trackKey(kind,id) { return `${kind}:${id}`; }
+function trackColor(kind,id) {
+  const color=trackColorOverrides[trackKey(kind,id)];
+  return typeof color==='string' && /^#[0-9a-f]{6}$/i.test(color) ? color : colors[Math.abs(Number(id)||0)%colors.length];
+}
+function applyTrackColor(kind,id,color,persist=false) {
+  if(!/^#[0-9a-f]{6}$/i.test(color)) return;
+  const key=trackKey(kind,id);
+  trackColorOverrides[key]=color;
+  if(persist) try { localStorage.setItem(TRACK_COLOR_STORAGE,JSON.stringify(trackColorOverrides)); } catch {}
+  for(const row of $('board').querySelectorAll('.row[data-track-key]')) if(row.dataset.trackKey===key) row.style.setProperty('--track',color);
+  const current=contacts.get(channel());
+  if(trackKey(current?.kind||'channel',channel())===key) syncComposer();
+}
 let data = [
   [0,25,'Sam','Radio check from the trailhead.'], [1,173,'Maya','At the ridge now. I’ll stay here for another ten minutes. The southern track is slippery after the rain.'],
   [0,295,'Lee','Copy, receiving you clearly.'], [2,325,'Jo','Heading back to base.'],
@@ -60,6 +80,7 @@ function chat() {
 }
 function syncComposer() {
   const c=contacts.get(channel()), room=c?.kind==='room';
+  document.documentElement.style.setProperty('--active-track-color',trackColor(c?.kind||'channel',channel()));
   $('roomControls').hidden=!room;
   $('roomJoin').hidden=$('roomPassword').hidden=!!c?.joined;
   $('roomLeave').hidden=!c?.joined;
@@ -80,7 +101,7 @@ function selectTrack(i, redraw=true) {
   for (const label of $('board').querySelectorAll('button.name')) {
     const active = Number(label.dataset.channel) === i;
     label.setAttribute('aria-pressed', String(active));
-    label.parentElement.classList.toggle('active', active);
+    label.closest('.row')?.classList.toggle('active', active);
   }
   if (redraw && followLive) timeline();
   else updateMessageNav();
@@ -166,18 +187,25 @@ function timeline() {
   else if(followLive){const newest=newestTime(channel());if(Number.isFinite(newest))start=newest-span*.82;}
   const followTargets=[];
   board.replaceChildren();
-  function row(label, i) {
-    const r = element('div','','row'), lane = element('div','','lane');
-    const title = element(i === undefined ? 'div' : 'button',label,'name');
-    if (i !== undefined) {
-      r.style.setProperty('--track',colors[i%colors.length]);
-      title.dataset.channel = i;
-      title.setAttribute('aria-pressed', String(i === channel()));
-      title.onclick = () => selectTrack(i);
-      lane.dataset.channel = i;
-      r.classList.toggle('active', i === channel());
-    }
-    r.append(title,lane); board.append(r); return lane;
+  function row(label, i, kind) {
+    const r=element('div','','row'),lane=element('div','','lane'),header=element('div','','track-header');
+    const title=element(i===undefined?'div':'button',label,'name');
+    if(i!==undefined) {
+      const key=trackKey(kind,i),color=trackColor(kind,i);
+      r.dataset.trackKey=key;r.style.setProperty('--track',color);
+      title.dataset.channel=i;
+      title.setAttribute('aria-pressed',String(i===channel()));
+      title.onclick=()=>selectTrack(i);
+      lane.dataset.channel=i;
+      r.classList.toggle('active',i===channel());
+      const picker=document.createElement('input');
+      picker.type='color';picker.className='track-color';picker.value=color;
+      picker.title=`Track color: ${label}`;picker.setAttribute('aria-label',`Track color: ${label}`);
+      picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value));
+      picker.addEventListener('change',()=>applyTrackColor(kind,i,picker.value,true));
+      header.append(title,picker);r.append(header,lane);
+    } else r.append(title,lane);
+    board.append(r);return lane;
   }
   const ruler = row('Local time');
   for(let i=0;i<=5;i++) {
@@ -194,25 +222,33 @@ function timeline() {
     .filter(t=>kinds.has(t.kind) && t.name.toLowerCase().includes(query));
   if (!tracks.length) board.append(element('p','No tracks match the current filters.','muted'));
   tracks.forEach(({name,id:i,kind}) => {
-    const lane = row(kind==='channel' ? name : `${kind==='dm'?'DM':'Room'} · ${name}`,i); lane.style.setProperty('--track',colors[i%colors.length]);
-    const groups = [];
-    for (const m of data.filter(m => m[0] === i && m[1] >= start && m[1] < start + span).sort((a,b) => a[1]-b[1])) {
-      const prev = groups.at(-1);
-      if (prev && m[1] - prev[0][1] < span * .17) prev.push(m); else groups.push([m]);
+    const lane=row(kind==='channel'?name:`${kind==='dm'?'DM':'Room'} · ${name}`,i,kind);
+    const bubbleWidth=Math.min(340,Math.max(0,window.innerWidth-170));
+    const messages=data.filter(m=>m[0]===i && m[1]>=start && m[1]<start+span).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
+    const placed=messages.map(message=>{
+      const x=(message[1]-start)/span*lane.clientWidth;
+      const left=x+bubbleWidth>lane.clientWidth?x-bubbleWidth:x;
+      return {message,x,left,right:left+bubbleWidth};
+    }).sort((a,b)=>a.left-b.left || a.message[1]-b.message[1] || (a.message[4]??0)-(b.message[4]??0));
+    const stackEnds=[];
+    for(const item of placed) {
+      let stack=stackEnds.findIndex(end=>end<=item.left);
+      if(stack<0){stack=stackEnds.length;stackEnds.push(item.right);}else stackEnds[stack]=item.right;
+      item.stack=stack;
     }
-    for (const group of groups) {
-      const m=group[0],b=element('button',group.length>1?`${group.length} messages`:`${m[2]} · ${m[3]}`,'clip');
-      const x=(m[1]-start)/span*lane.clientWidth;
-      const bubbleWidth=Math.min(340,Math.max(0,window.innerWidth-170));
+    const maxStack=Math.max(0,stackEnds.length-1);
+    lane.parentElement.style.minHeight=`${Math.max(128,129+maxStack*18)}px`;
+    for(const {message:m,x,stack} of placed) {
+      const b=element('button',`${m[2]} · ${m[3]}`,'clip');
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
+      b.style.top=`${9+stack*18}px`;b.style.zIndex=String(20+stack);
       b.classList.toggle('bubble-left',x+bubbleWidth>lane.clientWidth);
-      b.messages=group;b.visibleMessages=group;
-      b.dataset.timelineKey=`${i}:${group.map(m=>m[4] ?? `${m[1]}-${m[2]}-${m[3]}`).join(',')}`;
+      b.messages=[m];b.visibleMessages=[m];
+      b.dataset.timelineKey=`${i}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
       const previous=oldPositions.get(b.dataset.timelineKey);
       if(animateFollow && previous!==undefined){b.style.left=`${previous}px`;followTargets.push([b,`${(m[1]-start)/span*100}%`]);}
-      b.title=group.length===1?m[3]:`${group.length} nearby messages`;
-      b.setAttribute('aria-current',String(group.includes(selected)));
-      b.onclick=()=>{const messages=b.visibleMessages||group;inspect(messages,messages.length===1?messages[0]:null);};
+      b.title=m[3];b.setAttribute('aria-current',String(m===selected));
+      b.onclick=()=>inspect([m],m);
       lane.append(b);
     }
   });
@@ -241,8 +277,8 @@ function updateLiveFrame() {
       const message=visible[0],x=(message[1]-start)/span*width;
       clip.style.left=`${x}px`;
       clip.classList.toggle('bubble-left',x+clip.offsetWidth>width);
-      clip.textContent=visible.length>1?`${visible.length} messages`:`${message[2]} · ${message[3]}`;
-      clip.title=visible.length===1?message[3]:`${visible.length} nearby messages`;
+      clip.textContent=`${message[2]} · ${message[3]}`;
+      clip.title=message[3];
     }
   }
   const second=Math.floor(now);
