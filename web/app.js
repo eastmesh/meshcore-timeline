@@ -66,9 +66,15 @@ const contacts = new Map();
 const trackKind = id => contacts.get(id)?.kind || 'channel';
 const messageKey = m => `${trackKey(trackKind(m[0]),m[0])}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
 function visibleTrackKeys() { return new Set([...$('board').querySelectorAll('.row[data-track-key]')].map(row=>row.dataset.trackKey)); }
+function updateTimeReadout(now=Date.now()/1000) {
+  const box=document.querySelector('.playhead-readout');
+  box.classList.toggle('live',liveTrack);
+  $('playheadTimeLabel').textContent=liveTrack?'LIVE · LOCAL TIME':'PLAYHEAD · LOCAL TIME';
+  $('playheadTimeDisplay').textContent=liveTrack?clock(now):Number.isFinite(playheadTime)?clock(playheadTime):'—';
+}
 function updatePlaybackMarkers() {
   const board=$('board'),hasCue=Number.isFinite(cueTime),hasPlayhead=Number.isFinite(playheadTime);
-  $('playheadTimeDisplay').textContent=hasPlayhead?clock(playheadTime):'—';
+  updateTimeReadout();
   board.classList.toggle('has-cue',hasCue);board.classList.toggle('has-playhead',hasPlayhead);
   for(const lane of board.querySelectorAll('.lane')) {
     const width=lane.clientWidth;
@@ -156,13 +162,16 @@ function destinationLabel(entry) {
 }
 function sidebar() {
   const query = $('search').value.trim().toLowerCase();
+  const entries=destinationEntries().filter(entry=>destinationLabel(entry).toLowerCase().includes(query));
   const groups={channel:[],room:[],dm:[]};
-  destinationEntries().filter(entry=>destinationLabel(entry).toLowerCase().includes(query)).forEach(entry=>(groups[entry.kind] ||= []).push(entry));
+  entries.forEach(entry=>(groups[entry.kind] ||= []).push(entry));
+  const recent=entries.map(entry=>({entry,time:newestTime(entry.id)})).filter(item=>Number.isFinite(item.time)).sort((a,b)=>b.time-a.time || a.entry.id-b.entry.id).slice(0,8).map(item=>item.entry);
   const children=[];
-  for(const [kind,label] of [['channel','Channels'],['room','Rooms'],['dm','Companions']]) {
-    if(!groups[kind].length) continue;
+  for(const [kind,label] of [['recent','Recent'],['channel','Channels'],['room','Rooms'],['dm','Companions']]) {
+    const items=kind==='recent'?recent:groups[kind];
+    if(!items.length) continue;
     children.push(element('h2',label));
-    for(const entry of groups[kind]) {
+    for(const entry of items) {
       const b=element('button',destinationLabel(entry));
       b.dataset.kind=entry.kind;b.dataset.destination=String(entry.id);
       b.setAttribute('aria-pressed',String(entry.id===activeChannel));
@@ -247,6 +256,7 @@ function syncTrackingControls() {
   $('liveToggle').setAttribute('aria-label',liveTrack?'Stop live edge tracking':'Start live edge tracking');
   $('liveToggle').title=liveTrack?'Stop live edge tracking':'Live edge';
   $('board').classList.toggle('live-tracking',liveTrack);
+  updateTimeReadout();
   if(liveTrack) scheduleLiveFrame();
   else if(liveFrame){cancelAnimationFrame(liveFrame);liveFrame=0;}
 }
@@ -587,6 +597,7 @@ function updateLiveFrame() {
   const second=Math.floor(now);
   if(second!==liveLastSecond) {
     liveLastSecond=second;
+    updateTimeReadout(now);
     for(const tick of board.querySelectorAll('.tick[data-tick-index]')) {
       const i=Number(tick.dataset.tickIndex);
       tick.textContent=tickLabel(start+i*span/5,i===5);

@@ -10,7 +10,7 @@ These screenshots show sample traffic, not messages from a live radio.
 
 ### Browser Timeline
 
-![Browser Timeline with channel tracks, an expanded message, and the shared composer](docs/screenshots/web-timeline.png)
+![Timeline with colored message tracks, playback controls, a playhead clock, and the shared composer](docs/screenshots/web-timeline.png)
 
 ### Browser Chat
 
@@ -18,10 +18,20 @@ These screenshots show sample traffic, not messages from a live radio.
 
 ## Features
 
-- Chat for channels, direct messages, and room servers, including room login and delivery status for outgoing DMs.
-- Timeline tracks for channels, rooms, and DMs, with independent type filters, name search, wheel zoom, drag-to-pan, 24-hour zoom, and latest-message navigation.
+- Chat lists recent conversations and all channels, rooms, and companions, including unused destinations. Chat and Timeline share the composer and per-conversation drafts.
+- Timeline opens by default and shows tracks with messages. Search by name, drag to pan, reorder tracks, choose track colors, and hide or temporarily show hidden tracks. Channel messages are colored by sender name.
+- Visual playback offers Jump and 1×, 2×, 4×, 8×, and 16× speeds. Click the local-time ruler to set the playhead; the time readout follows playback. Live edge shows the current local time in red.
+- Outgoing DM status appears in Chat and Timeline. A failed or unconfirmed acknowledgment does not prove the recipient did not receive the message.
 - Companion settings for RF, node preferences, channels, diagnostics, and firmware-supported advanced controls.
 - Saved companion profiles with reconnect after service restart; saved room login after the room confirms authentication.
+
+## Timeline controls
+
+- Use the header to switch between **Timeline**, **Chat**, and **Settings**. Click a lane to choose the shared composer's destination; use **+** to start a conversation from Chat.
+- Click the local-time ruler to set a cue and playhead. Playback is visual, not audio: **Jump** advances between messages, while the numbered speeds advance timeline time at the selected multiple of real time. The timeline follows the playhead during playback.
+- Use the zoom buttons or Ctrl/Command+wheel for time zoom; zoom anchors on the playhead when one is set. Alt+wheel changes track height, ordinary wheel scrolls tracks vertically, and horizontal scrolling or Shift+wheel pans time.
+- Click a track name to choose its color. Drag its handle to reorder it, or use Alt+Up/Down while the handle is focused. Use its eye to hide or unhide it; **Show all** temporarily reveals hidden tracks without clearing their saved choices. Track display preferences are local to the browser.
+- **Follow latest** follows the selected conversation's newest message; **Live edge** tracks the current time. The top-right readout turns red and displays current local time while Live edge is active.
 
 ## Linux installation
 
@@ -48,6 +58,6 @@ The default listener is all IPv4 interfaces at port 8876. Set `MESHCORE_BIND` or
 
 ## Security
 
-The web UI has **no login and no TLS**. Anyone who can reach it may read messages, transmit through the companion, change radio settings, and access sensitive identity functions. Keep it on a trusted network; do not expose it to the public internet.
+The LAN client has no login or TLS. Anyone who can reach it may read conversations, operate the companion, transmit, and access settings. Keep it on trusted networks; do not expose it to the internet.
 
 See [INSTALL.md](INSTALL.md) for setup and [EASTMESH.md](EASTMESH.md) for service details. Upstream client notes are retained in [UPSTREAM.md](UPSTREAM.md).
