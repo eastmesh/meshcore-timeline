@@ -8,6 +8,7 @@ test('time readout occupies the cue-point slot without local-time labels', () =>
   const controls = html.match(/<div class="tools" id="controls">([\s\S]*?)<\/div>/)?.[1] ?? '';
   assert.ok(controls.includes('id="setCue"'), 'cue control exists');
   assert.ok(controls.includes('id="previousMessage"') && controls.includes('id="nextMessage"'), 'message navigation controls exist');
+  assert.ok(controls.includes('id="showAll"'), 'track visibility control exists');
   assert.ok(controls.includes('id="playheadTimeDisplay"'), 'time readout is inside timeline controls');
   assert.ok(!controls.includes('id="cueLabel"'), 'cue text no longer occupies the toolbar slot');
   assert.doesNotMatch(controls, /LOCAL TIME/i);
