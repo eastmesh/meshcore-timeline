@@ -465,8 +465,15 @@ function timeline() {
       r.dataset.trackKey=key;r.style.setProperty('--track',color);
       title.dataset.channel=i;
       title.setAttribute('aria-pressed',String(i===channel()));
-      title.title=`Change track color: ${label}`;
-      title.setAttribute('aria-label',`Change track color: ${label}`);
+      title.title=`Select track: ${label}`;
+      title.setAttribute('aria-label',`${kind==='dm'?'Direct message':kind==='room'?'Room':'Channel'}: ${label}`);
+      if(kind==='dm' || kind==='room') {
+        const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');icon.classList.add('track-type-icon');
+        const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+        path.setAttribute('d',kind==='dm'?'M3 5h18v14H3z M3 6l9 7 9-7':'M3 11 12 3l9 8 M5 10v10h14V10 M10 20v-6h4v6');
+        icon.append(path);title.prepend(icon);
+      }
       lane.dataset.channel=i;
       r.classList.toggle('active',i===channel());
       const reorder=element('button','⠿','track-reorder');
@@ -478,7 +485,11 @@ function timeline() {
       const picker=document.createElement('input');
       picker.type='color';picker.className='track-color';picker.value=color;picker.tabIndex=-1;
       picker.title=`Track color: ${label}`;picker.setAttribute('aria-label',`Track color: ${label}`);
-      title.onclick=()=>picker.click();
+      title.onclick=()=>selectTrack(i);
+      header.addEventListener('click',e=>{if(!e.target.closest('button,input')) selectTrack(i);});
+      const colorButton=element('button','◉','track-color-button');
+      colorButton.type='button';colorButton.title=`Change track color: ${label}`;colorButton.setAttribute('aria-label',`Change track color: ${label}`);
+      colorButton.onclick=e=>{e.stopPropagation();picker.click();};
       picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value));
       picker.addEventListener('change',()=>applyTrackColor(kind,i,picker.value,true));
       const hide=element('button','','track-hide');
@@ -488,7 +499,7 @@ function timeline() {
       hide.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><path d="m4 4 16 16"/></svg>';
       hide.onclick=e=>{e.stopPropagation();invalidatePlaybackQueue();hideTrack(kind,i);};
       const actions=element('div','','track-actions');
-      actions.append(reorder,hide);
+      actions.append(reorder,hide,colorButton);
       header.append(title,picker,actions);r.append(header,lane);
     } else r.append(title,lane);
     board.append(r);return lane;
@@ -514,7 +525,7 @@ function timeline() {
     board.append(element('p',hasMessages?'All tracks with messages are hidden. Use Show all to restore them.':'No tracks have messages yet.','muted'));
   }
   tracks.forEach(({name,id:i,kind}) => {
-    const lane=row(kind==='channel'?name:`${kind==='dm'?'DM':'Room'} · ${name}`,i,kind);
+    const lane=row(name,i,kind);
     const compactTrackHeight=window.matchMedia('(max-width:580px)').matches?44:32;
     const rowHeight=focusedTrackKey ? Math.max(80,board.clientHeight-(board.querySelector('.row:first-child')?.offsetHeight||40)-2) : trackHeightScale === .5 ? compactTrackHeight : 160*trackHeightScale;
     lane.parentElement.style.height=`${rowHeight}px`;
