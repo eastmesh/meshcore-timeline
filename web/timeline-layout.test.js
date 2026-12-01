@@ -16,9 +16,9 @@ test('time readout occupies the cue-point slot without local-time labels', () =>
 test('track actions are placed below the track name', () => {
   const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
   assert.match(source, /const actions=element\('div','','track-actions'\)/);
+  assert.match(source, /header\.append\(title,actions\);actions\.append\(reorder,picker,hide\);r\.append\(header,lane\)/);
+  assert.match(html, /\.track-header\{position:sticky;left:0;z-index:2;display:flex;flex-direction:column/);
   assert.doesNotMatch(source, /\$\('cueLabel'\)/, 'removed cue label is not accessed during startup');
-  assert.match(source, /function syncPlaybackControls\(\)/);
-  assert.match(html, /\.track-actions\{display:flex;align-items:center;gap:4px/);
 });
 
 test('timeline reserves one time-box width beyond the live-edge marker', () => {
