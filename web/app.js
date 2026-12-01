@@ -49,6 +49,9 @@ let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0;
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
+let themeChoice=localStorage.getItem('themeChoice');
+if(!['modern','modern-light','original','original-light','logic','logic-light'].includes(themeChoice)) themeChoice='modern';
+document.documentElement.dataset.theme=themeChoice;
 let timeFormat=localStorage.getItem('timeFormat')==='12'?'12':'24';
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:timeFormat==='12'}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toLocaleTimeString([], {hour12:timeFormat==='12',timeZone:'UTC'});
 const tickLabel = (t,now=false) => now ? 'NOW' : span>=86400 && live ? new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(t);
@@ -893,6 +896,8 @@ function selectSettingsPage(page) {
   for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.setAttribute('aria-pressed',String(tab.dataset.settingsTab===page));
 }
 for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onclick=()=>selectSettingsPage(tab.dataset.settingsTab);
+$('themeChoice').value=themeChoice;
+$('themeChoice').onchange=()=>{ themeChoice=$('themeChoice').value; localStorage.setItem('themeChoice',themeChoice); document.documentElement.dataset.theme=themeChoice; };
 $('timeFormat').value=timeFormat;
 $('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; localStorage.setItem('timeFormat',timeFormat); timeline(); render(); };
 $('transport').onchange=transport;
