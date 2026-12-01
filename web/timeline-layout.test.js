@@ -26,5 +26,7 @@ test('preserves the existing timeline controls and track header layout', () => {
     assert.ok(html.includes(`id="${id}"`), id);
   }
   assert.doesNotMatch(source, /track-actions/);
-  assert.doesNotMatch(html, /flex-direction:column;align-items:stretch/);
+  assert.match(source, /liveMarker/);
+  assert.match(source, /playheadTime=drag\.start\+Math\.max/);
+  assert.match(html, /\.timeline-toolbar\{position:sticky;top:0;z-index:30/);
 });

@@ -711,7 +711,15 @@ board.addEventListener('pointerdown', e => {
   }
   const lane = e.target.closest('.lane');
   if (!lane || e.target.closest('button') || e.button !== 0 || drag || reorderDrag) return;
-  drag = {id:e.pointerId, x:e.clientX, start, width:lane.clientWidth, laneLeft:lane.getBoundingClientRect().left, channel:lane.dataset.channel, moved:false};
+  const rect=lane.getBoundingClientRect(), markerX=rect.right-parseFloat(getComputedStyle(board).getPropertyValue('--live-edge-gap'));
+  if(liveTrack && Math.abs(e.clientX-markerX)<=12) {
+    e.preventDefault();
+    liveTrack=false;followLive=false;liveLastSecond=-1;
+    syncTrackingControls();
+    drag={id:e.pointerId,x:e.clientX,start,width:lane.clientWidth,laneLeft:rect.left,channel:lane.dataset.channel,moved:false,liveMarker:true};
+    board.setPointerCapture(e.pointerId);return;
+  }
+  drag = {id:e.pointerId, x:e.clientX, start, width:lane.clientWidth, laneLeft:rect.left, channel:lane.dataset.channel, moved:false};
   board.setPointerCapture(e.pointerId);
 });
 board.addEventListener('pointermove', e => {
@@ -733,6 +741,11 @@ board.addEventListener('pointermove', e => {
   const delta = e.clientX - drag.x;
   if (!drag.moved && Math.abs(delta) < 5) return;
   drag.moved = true;
+  if(drag.liveMarker) {
+    playheadTime=drag.start+Math.max(0,Math.min(1,(e.clientX-drag.laneLeft)/drag.width))*span;
+    updatePlaybackMarkers();
+    return;
+  }
   if(followLive)setFollow(false);
   board.classList.add('dragging');
   start = drag.start - delta * span / drag.width;
@@ -750,7 +763,8 @@ function endDrag(e) {
   }
   if (drag?.id !== e.pointerId) return;
   if (e.type === 'pointerup' && !drag.moved) {
-    if(drag.channel !== undefined) selectTrack(Number(drag.channel));
+    if(drag.liveMarker && drag.width>0) setRulerPosition(drag.start+Math.max(0,Math.min(1,(e.clientX-drag.laneLeft)/drag.width))*span);
+    else if(drag.channel !== undefined) selectTrack(Number(drag.channel));
     else if(drag.width>0) setRulerPosition(drag.start+Math.max(0,Math.min(1,(e.clientX-drag.laneLeft)/drag.width))*span);
   }
   drag = undefined;
