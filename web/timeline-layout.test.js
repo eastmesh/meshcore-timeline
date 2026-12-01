@@ -8,7 +8,7 @@ const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 test('moves the playhead time box into the existing cue toolbar slot', () => {
   const controls = html.match(/<div class="tools" id="controls">([\s\S]*?)<\/div><\/div><p id="timelineNotice"/)?.[1] ?? '';
   assert.ok(controls.includes('id="setCue"'));
-  assert.ok(controls.includes('id="playheadTimeDisplay"'));
+  assert.match(controls, /id="playheadTimeDisplay"[\s\S]*?id="playToggle"/, 'time box is immediately before the play button');
   assert.ok(!controls.includes('id="cueLabel"'));
   assert.doesNotMatch(controls, /LOCAL TIME/i);
   assert.match(source, /const ruler = row\(''\)/);
