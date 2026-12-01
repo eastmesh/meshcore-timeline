@@ -50,7 +50,7 @@ const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
 let themeChoice=localStorage.getItem('themeChoice');
-if(!['modern','modern-light','original','original-light','logic','logic-light'].includes(themeChoice)) themeChoice='modern';
+if(!['modern','modern-light','original','original-light','logic','logic-light','mixer'].includes(themeChoice)) themeChoice='modern';
 document.documentElement.dataset.theme=themeChoice;
 let timeFormat=localStorage.getItem('timeFormat')==='12'?'12':'24';
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:timeFormat==='12'}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toLocaleTimeString([], {hour12:timeFormat==='12',timeZone:'UTC'});
