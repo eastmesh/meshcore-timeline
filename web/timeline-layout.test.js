@@ -64,6 +64,11 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /if\(liveTrack && hadTimeline && previous===undefined\) b\.classList\.add\('live-enter'\)/);
   assert.match(html, /\.live-enter\{animation:timeline-message-fade-in \.5s/);
   assert.match(html, /\.tick:last-child\{transform:translateX\(-100%\)\}/);
-  assert.match(html, /data-op="in"[\s\S]*M10 7v6M7 10h6M14\.5 14\.5 20 20/);
+  for(const op of ['in','out']) {
+    const button=html.match(new RegExp(`<button[^>]*data-op="${op}"[\\s\\S]*?</button>`))?.[0];
+    assert.ok(button,`zoom ${op} button exists`);
+    assert.match(button, /<circle cx="8" cy="9" r="5"\/>/);
+    assert.match(button, /M21 4v16/);
+  }
   assert.match(html, /backdrop-filter:blur\(14px\)/);
 });
