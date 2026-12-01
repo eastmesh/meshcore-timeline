@@ -75,8 +75,8 @@ dialog::backdrop{background:#0009}.settings-header{display:flex;justify-content:
 #board .row[data-track-key] .lane{overflow:hidden}
 #board .clip[aria-current=true]{z-index:9999;background:#34454a;box-shadow:0 0 0 2px var(--track),0 3px 9px #0008}#board .clip:hover,#board .clip:focus-visible{z-index:9998}
 #board.live-tracking .clip,#board.live-tracking .tick{transition:none;will-change:left}
-#board.live-tracking .lane::after{content:"";position:absolute;z-index:4;right:var(--live-edge-gap);top:0;bottom:0;width:2px;background:#f07563;pointer-events:none}
-#board.live-tracking .row:first-child .lane::before{content:"";position:absolute;z-index:5;right:calc(var(--live-edge-gap) - 4px);top:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #f07563}
+#board.live-tracking .lane::after{content:"";position:absolute;z-index:4;right:var(--live-marker-right,var(--live-edge-gap));top:0;bottom:0;width:2px;background:#f07563;pointer-events:none}
+#board.live-tracking .row:first-child .lane::before{content:"";position:absolute;z-index:5;right:calc(var(--live-marker-right,var(--live-edge-gap)) - 4px);top:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid #f07563}
 #board .tick.now-marker{transform:translateX(-100%);color:#f28b79;font-weight:700}
 #board.has-cue .lane::before{content:"";position:absolute;z-index:6;left:var(--cue-x,-10000px);top:0;bottom:0;border-left:2px dashed #b69df3;pointer-events:none}
 #board.has-playhead .lane::after{content:"";position:absolute;z-index:7;left:var(--playhead-x,-10000px);right:auto;top:0;bottom:0;width:2px;background:#f4cc6b;pointer-events:none}

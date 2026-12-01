@@ -18,7 +18,7 @@ test('moves the playhead time box into the existing cue toolbar slot', () => {
 
 test('keeps the live edge one time-box width from the right edge', () => {
   assert.match(html, /--live-edge-gap:min\(340px,calc\(100vw - 170px\)\)/);
-  assert.match(html, /right:var\(--live-edge-gap\)/);
+  assert.match(html, /right:var\(--live-marker-right,var\(--live-edge-gap\)\)/);
 });
 
 test('preserves the existing timeline controls and track header layout', () => {
@@ -26,7 +26,9 @@ test('preserves the existing timeline controls and track header layout', () => {
     assert.ok(html.includes(`id="${id}"`), id);
   }
   assert.doesNotMatch(source, /track-actions/);
-  assert.match(source, /liveMarker/);
-  assert.match(source, /playheadTime=drag\.start\+Math\.max/);
+  assert.match(source, /liveMarkerFraction/);
+  assert.match(source, /start=now-span\*liveMarkerFraction/);
+  assert.match(source, /liveMarkerFraction=Math\.max/);
+  assert.match(source, /tick\.classList\.toggle\('now-marker',i===Math\.round\(liveMarkerFraction\*5\)\)/);
   assert.match(html, /\.timeline-toolbar\{position:sticky;top:0;z-index:30/);
 });

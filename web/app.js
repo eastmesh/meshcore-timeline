@@ -43,7 +43,7 @@ let data = [
   [0,295,'Lee','Copy, receiving you clearly.'], [2,325,'Jo','Heading back to base.'],
   [1,470,'Lee','Heading up from the trailhead.'], [1,475,'Maya','I can see the southern track from here.'], [1,479,'Sam','Thanks, I’ll take the northern route.']
 ];
-let mode = 'timeline', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1;
+let mode = 'timeline', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1, liveMarkerFraction = 1;
 let cueTime=null, cueMessageKey=null, playheadTime=null, playbackRunning=false, playbackQueue=[], playbackIndex=-1, playbackTimer=0;
 let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0;
 const drafts = ['', '', ''];
@@ -434,7 +434,7 @@ function timeline() {
   const oldPositions=new Map([...board.querySelectorAll('.clip[data-timeline-key],.tick[data-timeline-key]')].map(el=>[el.dataset.timelineKey,el.offsetLeft]));
   const previousStart=start, previousSpan=span, hadTimeline=!!board.querySelector('.row[data-track-key]');
   const animateFollow=followLive && !liveTrack;
-  if(liveTrack) start=Date.now()/1000-span;
+  if(liveTrack) start=Date.now()/1000-span*liveMarkerFraction;
   else if(followLive){const newest=newestTime(channel());if(Number.isFinite(newest))start=newest-span*.82;}
   const followTargets=[];
   board.replaceChildren();
@@ -477,7 +477,7 @@ function timeline() {
   for(let i=0;i<=5;i++) {
     const time=start+i*span/5;
     const tick=element('time',tickLabel(time,liveTrack && i===5),'tick');
-    tick.dataset.timelineKey=`tick:${i}`;tick.dataset.tickIndex=String(i);tick.classList.toggle('now-marker',liveTrack && i===5);
+    tick.dataset.timelineKey=`tick:${i}`;tick.dataset.tickIndex=String(i);tick.classList.toggle('now-marker',liveTrack && i===Math.round(liveMarkerFraction*5));
     const target=`${i*20}%`,prev=oldPositions.get(tick.dataset.timelineKey);
     if(animateFollow && prev!==undefined){tick.style.left=`${prev}px`;followTargets.push([tick,target]);}else tick.style.left=target;
     ruler.append(tick);
@@ -577,10 +577,11 @@ function updateLiveFrame() {
   liveFrame=0;
   if(!liveTrack || mode!=='timeline') return;
   const now=Date.now()/1000;
-  start=now-span;
+  start=now-span*liveMarkerFraction;
   const board=$('board');
   for(const lane of board.querySelectorAll('.lane')) {
     const width=lane.clientWidth;
+    lane.style.setProperty('--live-marker-right',`${Math.max(0,(1-liveMarkerFraction)*width)}px`);
     for(const clip of lane.querySelectorAll('.clip')) {
       const visible=clip.messages.filter(m=>m[1]>=start-clip.offsetWidth/width*span && m[1]<now);
       clip.hidden=!visible.length;
@@ -598,7 +599,8 @@ function updateLiveFrame() {
     updateTimeReadout(now);
     for(const tick of board.querySelectorAll('.tick[data-tick-index]')) {
       const i=Number(tick.dataset.tickIndex);
-      tick.textContent=tickLabel(start+i*span/5,i===5);
+      tick.textContent=tickLabel(start+i*span/5,i===Math.round(liveMarkerFraction*5));
+      tick.classList.toggle('now-marker',i===Math.round(liveMarkerFraction*5));
     }
   }
   board.scrollLeft=board.scrollWidth;
@@ -711,11 +713,10 @@ board.addEventListener('pointerdown', e => {
   }
   const lane = e.target.closest('.lane');
   if (!lane || e.target.closest('button') || e.button !== 0 || drag || reorderDrag) return;
-  const rect=lane.getBoundingClientRect(), markerX=rect.right-parseFloat(getComputedStyle(board).getPropertyValue('--live-edge-gap'));
+  const rect=lane.getBoundingClientRect(), markerRight=parseFloat(getComputedStyle(lane).getPropertyValue('--live-marker-right')) || parseFloat(getComputedStyle(board).getPropertyValue('--live-edge-gap')), markerX=rect.right-markerRight;
   if(liveTrack && Math.abs(e.clientX-markerX)<=12) {
     e.preventDefault();
-    liveTrack=false;followLive=false;liveLastSecond=-1;
-    syncTrackingControls();
+    liveLastSecond=-1;
     drag={id:e.pointerId,x:e.clientX,start,width:lane.clientWidth,laneLeft:rect.left,channel:lane.dataset.channel,moved:false,liveMarker:true};
     board.setPointerCapture(e.pointerId);return;
   }
@@ -742,8 +743,8 @@ board.addEventListener('pointermove', e => {
   if (!drag.moved && Math.abs(delta) < 5) return;
   drag.moved = true;
   if(drag.liveMarker) {
-    playheadTime=drag.start+Math.max(0,Math.min(1,(e.clientX-drag.laneLeft)/drag.width))*span;
-    updatePlaybackMarkers();
+    liveMarkerFraction=Math.max(.05,Math.min(1,(e.clientX-drag.laneLeft)/drag.width));
+    updateLiveFrame();
     return;
   }
   if(followLive)setFollow(false);
@@ -762,9 +763,8 @@ function endDrag(e) {
     return;
   }
   if (drag?.id !== e.pointerId) return;
-  if (e.type === 'pointerup' && !drag.moved) {
-    if(drag.liveMarker && drag.width>0) setRulerPosition(drag.start+Math.max(0,Math.min(1,(e.clientX-drag.laneLeft)/drag.width))*span);
-    else if(drag.channel !== undefined) selectTrack(Number(drag.channel));
+  if (e.type === 'pointerup' && !drag.moved && !drag.liveMarker) {
+    if(drag.channel !== undefined) selectTrack(Number(drag.channel));
     else if(drag.width>0) setRulerPosition(drag.start+Math.max(0,Math.min(1,(e.clientX-drag.laneLeft)/drag.width))*span);
   }
   drag = undefined;
