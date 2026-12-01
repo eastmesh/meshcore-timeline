@@ -224,9 +224,12 @@ function dmDelivery(status) {
   if (/^Delivered\(\d+\)$/.test(status)) return 'Delivered';
   return '';
 }
-function timelineMessageText(message) {
-  const label=trackKind(message[0])==='dm' && message[7]===true ? dmDelivery(message[5]) : '';
-  return `${label ? `${label} · ` : ''}${message[2]} · ${message[3]}`;
+function renderTimelineClipContent(clip,message) {
+  const status=trackKind(message[0])==='dm' && message[7]===true ? dmDelivery(message[5]) : '';
+  const author=element('span',String(message[2] ?? ''),'clip-sender');
+  const body=document.createTextNode(` · ${message[3] ?? ''}`);
+  clip.replaceChildren(...(status?[document.createTextNode(`${status} · `)]:[]),author,body);
+  clip.renderedMessage=message;
 }
 function chat() {
   sidebar();
@@ -470,6 +473,10 @@ function read(group, message) {
   for (const b of $('board').querySelectorAll('.clip')) b.setAttribute('aria-current', String(b.messages.includes(selected)));
   updateMessageNav();
 }
+function trackMatchesSearch(track,query) {
+  if(!query) return true;
+  return String(track.name || '').toLowerCase().includes(query) || data.some(message=>message[0]===track.id && String(message[3] ?? '').toLowerCase().includes(query));
+}
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
   board.classList.toggle('compact-tracks', trackHeightScale === .5 && !focusedTrackKey);
@@ -541,11 +548,12 @@ function timeline() {
   const allTracks=[...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]),...contacts.values()];
   const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id));
   trackOrder=[...trackOrder,...allTrackKeys.filter(key=>!trackOrder.includes(key))];
-  const matching=allTracks.filter(t=>t.name.toLowerCase().includes(query));
+  const matching=allTracks.filter(t=>trackMatchesSearch(t,query));
   const tracks=matching.filter(t=>(data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id))) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
   if(!tracks.length) {
-    const hasMessages=matching.some(t=>data.some(m=>m[0]===t.id));
-    board.append(element('p',hasMessages?'All tracks with messages are hidden. Use Show all to restore them.':'No tracks have messages yet.','muted'));
+    const hasContent=matching.some(t=>data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id)));
+    const reason=query && !matching.length?'No tracks or loaded messages match your search.':focusedTrackKey && hasContent?'Matching tracks are outside the focused track.':hasContent?'Matching tracks are hidden. Use Show all to reveal them.':'No tracks have messages yet.';
+    board.append(element('p',reason,'muted'));
   }
   tracks.forEach(({name,id:i,kind}) => {
     const lane=row(name,i,kind);
@@ -570,7 +578,8 @@ function timeline() {
     lane.style.setProperty('--track-clip-height',`${Math.max(44,Math.min(150,rowHeight-18-Math.max(0,stackEnds.length-1)*8))}px`);
     const stackHeights=[],stackClips=[];
     for(const {message:m,x,stack} of placed) {
-      const b=element('button',timelineMessageText(m),'clip');
+      const b=element('button','','clip');
+      renderTimelineClipContent(b,m);
       b.classList.toggle('dm-failed',kind==='dm' && m[7]===true && m[5]==='Failed');
       if(kind==='channel' && String(m[2] || '').trim()) {
         // RemoteTerm hashes the name: fallback identity into a stable hue.
@@ -646,7 +655,7 @@ function updateLiveFrame() {
       if(!visible.length) continue;
       const message=visible[0],x=(message[1]-start)/span*width;
       clip.style.left=`${x}px`;
-      clip.textContent=timelineMessageText(message);
+      if(clip.renderedMessage!==message) renderTimelineClipContent(clip,message);
       clip.title=message[3];
     }
   }
