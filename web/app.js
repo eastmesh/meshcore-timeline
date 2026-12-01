@@ -83,7 +83,6 @@ function updatePlaybackMarkers() {
 }
 function syncPlaybackControls() {
   if(!$('playToggle')) return;
-  $('cueLabel').textContent=Number.isFinite(cueTime)?`Cue ${clock(cueTime)}`:'Cue —';
   $('playToggle').setAttribute('aria-pressed',String(playbackRunning));
   $('playToggle').setAttribute('aria-label',playbackRunning?'Pause message playback':'Play messages from cue');
   $('playToggle').title=playbackRunning?'Pause message playback':'Play messages from cue · visual only';
