@@ -177,8 +177,7 @@ function sidebar() {
     }
   }
   $('conversations').replaceChildren(...(children.length?children:[element('p','No conversations found.','muted')]));
-  const target=$('newChatTarget');
-  if(target) {
+  for(const target of [$('newChatTarget'),$('timelineChatTarget')].filter(Boolean)) {
     const current=String(activeChannel);
     target.replaceChildren(element('option','Choose a destination…'));
     target.firstElementChild.disabled=true;target.firstElementChild.value='';
@@ -621,7 +620,9 @@ function view(next) {
 $('chatTab').onclick = () => view('chat');
 $('timelineTab').onclick = () => view('timeline');
 $('newChat').onclick = () => { if($('newChatTarget').value!=='') openConversation(Number($('newChatTarget').value)); $('draft').focus(); };
-$('timelineNewChat').onclick = () => { view('chat'); $('newChatTarget').focus(); };
+$('timelineNewChat').onclick = () => { sidebar(); $('timelineChatDialog').showModal(); $('timelineChatTarget').focus(); };
+$('timelineChatCancel').onclick = () => $('timelineChatDialog').close();
+$('timelineChatForm').onsubmit = e => { e.preventDefault(); const value=$('timelineChatTarget').value; if(value==='') return; activeChannel=Number(value); $('timelineChatDialog').close(); syncComposer(); timeline(); };
 $('newChatTarget').onchange = () => { if($('newChatTarget').value!=='') openConversation(Number($('newChatTarget').value)); };
 $('search').oninput = sidebar;
 $('draft').oninput = () => { drafts[channel()] = $('draft').value; };

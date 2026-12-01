@@ -25,6 +25,10 @@ test('preserves the existing timeline controls and track header layout', () => {
   for (const id of ['previousMessage','nextMessage','showAll','playToggle','playbackSpeed','stopPlayback','followToggle','liveToggle','timelineNewChat']) {
     assert.ok(html.includes(`id="${id}"`), id);
   }
+  assert.ok(html.includes('id="timelineChatDialog"'));
+  assert.ok(html.includes('id="timelineChatTarget"'));
+  assert.match(source, /\$\('timelineChatDialog'\)\.showModal\(\)/);
+  assert.match(source, /activeChannel=Number\(value\);\s*\$\('timelineChatDialog'\)\.close\(\)/);
   assert.doesNotMatch(source, /track-actions/);
   assert.match(source, /liveMarkerFraction/);
   assert.match(source, /liveMarkerFraction = \.5/);
