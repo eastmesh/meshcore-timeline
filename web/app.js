@@ -7,7 +7,13 @@ const HIDDEN_TRACKS_STORAGE = 'meshcore.timeline.hidden-tracks.v1';
 const TRACK_ORDER_STORAGE = 'meshcore.timeline.track-order.v1';
 const TRACK_HEIGHT_STORAGE = 'meshcore.timeline.track-height.v1';
 let trackColorOverrides = {}, hiddenTracks = new Set(), trackOrder=[], showAllOverride=false;
-let trackHeightScale=1;
+let trackHeightScale=1, focusedTrackKey=null, lastTrackTap=null;
+function toggleTrackFocus(key) {
+  focusedTrackKey=focusedTrackKey === key ? null : key;
+  $('exitTrackFocus').hidden=!focusedTrackKey;
+  timeline();
+  $('board').scrollTop=0;
+}
 try {
   const saved=JSON.parse(localStorage.getItem(TRACK_COLOR_STORAGE)||'{}');
   if(saved && typeof saved==='object' && !Array.isArray(saved)) trackColorOverrides=saved;
@@ -443,7 +449,7 @@ function read(group, message) {
 }
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
-  board.classList.toggle('compact-tracks', trackHeightScale === .5);
+  board.classList.toggle('compact-tracks', trackHeightScale === .5 && !focusedTrackKey);
   const oldPositions=new Map([...board.querySelectorAll('.clip[data-timeline-key],.tick[data-timeline-key]')].map(el=>[el.dataset.timelineKey,el.offsetLeft]));
   const previousStart=start, previousSpan=span, hadTimeline=!!board.querySelector('.row[data-track-key]');
   const animateFollow=followLive && !liveTrack;
@@ -502,7 +508,7 @@ function timeline() {
   const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id)),knownKeys=new Set(allTrackKeys);
   trackOrder=[...trackOrder.filter(key=>knownKeys.has(key)),...allTrackKeys.filter(key=>!trackOrder.includes(key))];
   const matching=allTracks.filter(t=>t.name.toLowerCase().includes(query));
-  const tracks=matching.filter(t=>data.some(m=>m[0]===t.id) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
+  const tracks=matching.filter(t=>data.some(m=>m[0]===t.id) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
   if(!tracks.length) {
     const hasMessages=matching.some(t=>data.some(m=>m[0]===t.id));
     board.append(element('p',hasMessages?'All tracks with messages are hidden. Use Show all to restore them.':'No tracks have messages yet.','muted'));
@@ -510,7 +516,7 @@ function timeline() {
   tracks.forEach(({name,id:i,kind}) => {
     const lane=row(kind==='channel'?name:`${kind==='dm'?'DM':'Room'} · ${name}`,i,kind);
     const compactTrackHeight=window.matchMedia('(max-width:580px)').matches?44:32;
-    const rowHeight=trackHeightScale === .5 ? compactTrackHeight : 160*trackHeightScale;
+    const rowHeight=focusedTrackKey ? Math.max(80,board.clientHeight-(board.querySelector('.row:first-child')?.offsetHeight||40)-2) : trackHeightScale === .5 ? compactTrackHeight : 160*trackHeightScale;
     lane.parentElement.style.height=`${rowHeight}px`;
     lane.parentElement.style.minHeight=`${rowHeight}px`;
     lane.style.setProperty('--track-row-height',`${rowHeight}px`);
@@ -738,7 +744,7 @@ board.addEventListener('pointerdown', e => {
     drag={id:e.pointerId,x:e.clientX,start,width:lane.clientWidth,laneLeft:rect.left,channel:lane.dataset.channel,moved:false,liveMarker:true};
     board.setPointerCapture(e.pointerId);return;
   }
-  drag = {id:e.pointerId, x:e.clientX, start, width:lane.clientWidth, laneLeft:rect.left, channel:lane.dataset.channel, moved:false};
+  drag = {id:e.pointerId, x:e.clientX, y:e.clientY, start, width:lane.clientWidth, laneLeft:rect.left, channel:lane.dataset.channel, trackKey:lane.closest('.row[data-track-key]')?.dataset.trackKey, moved:false};
   board.setPointerCapture(e.pointerId);
 });
 board.addEventListener('pointermove', e => {
@@ -782,13 +788,21 @@ function endDrag(e) {
   }
   if (drag?.id !== e.pointerId) return;
   if (e.type === 'pointerup' && !drag.moved && !drag.liveMarker) {
-    if(drag.channel !== undefined) selectTrack(Number(drag.channel));
+    if(drag.channel !== undefined) {
+      const tap={key:drag.trackKey,x:e.clientX,y:e.clientY,time:performance.now()};
+      const isDouble=lastTrackTap && tap.key && lastTrackTap.key===tap.key && tap.time-lastTrackTap.time<400 && Math.hypot(tap.x-lastTrackTap.x,tap.y-lastTrackTap.y)<20;
+      lastTrackTap=isDouble?null:tap;
+      if(isDouble) { const key=tap.key; drag=undefined; toggleTrackFocus(key); }
+      else selectTrack(Number(drag.channel));
+    }
     else if(drag.width>0) setRulerPosition(drag.start+Math.max(0,Math.min(1,(e.clientX-drag.laneLeft)/drag.width))*span);
   }
   drag = undefined;
   board.classList.remove('dragging');
 }
 for (const type of ['pointerup','pointercancel','lostpointercapture']) board.addEventListener(type,endDrag);
+$('exitTrackFocus').onclick=()=>{if(focusedTrackKey) toggleTrackFocus(focusedTrackKey);};
+window.addEventListener('resize',()=>{if(focusedTrackKey) timeline();});
 $('reply').onclick = () => {
   if (!selected) return;
   const [i,,author] = selected, mention = `@[${author}] `;
