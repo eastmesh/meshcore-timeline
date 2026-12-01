@@ -9,6 +9,9 @@ test('time readout occupies the cue-point slot without local-time labels', () =>
   assert.ok(controls.includes('id="setCue"'), 'cue control exists');
   assert.ok(controls.includes('id="previousMessage"') && controls.includes('id="nextMessage"'), 'message navigation controls exist');
   assert.ok(controls.includes('id="showAll"'), 'track visibility control exists');
+  for (const id of ['playToggle','playbackSpeed','stopPlayback','followToggle','liveToggle','timelineNewChat']) {
+    assert.ok(controls.includes(`id="${id}"`), `timeline startup control ${id} exists`);
+  }
   assert.ok(controls.includes('id="playheadTimeDisplay"'), 'time readout is inside timeline controls');
   assert.ok(!controls.includes('id="cueLabel"'), 'cue text no longer occupies the toolbar slot');
   assert.doesNotMatch(controls, /LOCAL TIME/i);
