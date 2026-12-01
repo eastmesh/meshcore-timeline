@@ -6,6 +6,9 @@ const TRACK_COLOR_STORAGE = 'meshcore.timeline.track-colors.v1';
 const HIDDEN_TRACKS_STORAGE = 'meshcore.timeline.hidden-tracks.v1';
 const TRACK_ORDER_STORAGE = 'meshcore.timeline.track-order.v1';
 const TRACK_HEIGHT_STORAGE = 'meshcore.timeline.track-height.v1';
+const ADDED_TRACKS_STORAGE = 'meshcore.timeline.added-tracks.v1';
+let addedTimelineTracks=new Set();
+try { const saved=JSON.parse(localStorage.getItem(ADDED_TRACKS_STORAGE)||'[]'); if(Array.isArray(saved)) addedTimelineTracks=new Set(saved.filter(k=>typeof k==='string' && /^(channel|dm|room):[0-9]+$/.test(k))); } catch {}
 let trackColorOverrides = {}, hiddenTracks = new Set(), trackOrder=[], showAllOverride=false;
 let trackHeightScale=1, focusedTrackKey=null, lastTrackTap=null;
 function toggleTrackFocus(key) {
@@ -59,6 +62,16 @@ let themeChoice=localStorage.getItem('themeChoice');
 if(!['modern','modern-light','original','original-light','logic','logic-light','mixer'].includes(themeChoice)) themeChoice='modern';
 document.documentElement.dataset.theme=themeChoice;
 let timeFormat=localStorage.getItem('timeFormat')==='12'?'12':'24';
+let clockLayout='seconds';
+try { const saved=localStorage.getItem('meshcore.timeline.clock-layout.v1'); if(['minutes','seconds','milliseconds'].includes(saved)) clockLayout=saved; } catch {}
+function playheadClockText(t) {
+  const options={hour:'2-digit',minute:'2-digit',hour12:timeFormat==='12'};
+  if(clockLayout!=='minutes') options.second='2-digit';
+  if(clockLayout==='milliseconds') options.fractionalSecondDigits=3;
+  if(!live) options.timeZone='UTC';
+  const date=live?new Date(t*1000):new Date(Date.UTC(2000,0,1,14,0,0)+t*1000);
+  return date.toLocaleTimeString([],options);
+}
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:timeFormat==='12'}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toLocaleTimeString([], {hour12:timeFormat==='12',timeZone:'UTC'});
 const tickLabel = (t,now=false) => now ? 'NOW' : span>=86400 && live ? new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(t);
 function zoomLabel(seconds) {
@@ -79,7 +92,9 @@ function visibleTrackKeys() { return new Set([...$('board').querySelectorAll('.r
 function updateTimeReadout(now=Date.now()/1000) {
   const box=document.querySelector('.playhead-readout');
   box.classList.toggle('live',liveTrack);
-  $('playheadTimeDisplay').textContent=liveTrack?clock(now):Number.isFinite(playheadTime)?clock(playheadTime):'—';
+  $('playheadTimeDisplay').textContent=liveTrack?playheadClockText(now):Number.isFinite(playheadTime)?playheadClockText(playheadTime):'—';
+  $('playheadClock').title=`Clock: ${clockLayout}; click to change precision`;
+  $('playheadClock').setAttribute('aria-label',`Playhead clock, ${clockLayout}; activate to change precision`);
 }
 function updatePlaybackMarkers() {
   const board=$('board'),hasCue=Number.isFinite(cueTime),hasPlayhead=Number.isFinite(playheadTime);
@@ -516,10 +531,10 @@ function timeline() {
   }
   const query = $('trackSearch').value.trim().toLowerCase();
   const allTracks=[...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]),...contacts.values()];
-  const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id)),knownKeys=new Set(allTrackKeys);
-  trackOrder=[...trackOrder.filter(key=>knownKeys.has(key)),...allTrackKeys.filter(key=>!trackOrder.includes(key))];
+  const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id));
+  trackOrder=[...trackOrder,...allTrackKeys.filter(key=>!trackOrder.includes(key))];
   const matching=allTracks.filter(t=>t.name.toLowerCase().includes(query));
-  const tracks=matching.filter(t=>data.some(m=>m[0]===t.id) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
+  const tracks=matching.filter(t=>(data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id))) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
   if(!tracks.length) {
     const hasMessages=matching.some(t=>data.some(m=>m[0]===t.id));
     board.append(element('p',hasMessages?'All tracks with messages are hidden. Use Show all to restore them.':'No tracks have messages yet.','muted'));
@@ -627,10 +642,11 @@ function updateLiveFrame() {
       clip.title=message[3];
     }
   }
+  if(clockLayout==='milliseconds') updateTimeReadout(now);
   const second=Math.floor(now);
   if(second!==liveLastSecond) {
     liveLastSecond=second;
-    updateTimeReadout(now);
+    if(clockLayout!=='milliseconds') updateTimeReadout(now);
     for(const tick of board.querySelectorAll('.tick[data-tick-index]')) {
       const i=Number(tick.dataset.tickIndex);
       tick.textContent=tickLabel(start+i*span/5,i===Math.round(liveMarkerFraction*5));
@@ -656,7 +672,16 @@ $('timelineTab').onclick = () => view('timeline');
 $('newChat').onclick = () => { if($('newChatTarget').value!=='') openConversation(Number($('newChatTarget').value)); $('draft').focus(); };
 $('timelineNewChat').onclick = () => { sidebar(); $('timelineChatDialog').showModal(); $('timelineChatTarget').focus(); };
 $('timelineChatCancel').onclick = () => $('timelineChatDialog').close();
-$('timelineChatForm').onsubmit = e => { e.preventDefault(); const value=$('timelineChatTarget').value; if(value==='') return; activeChannel=Number(value); $('timelineChatDialog').close(); syncComposer(); timeline(); };
+$('timelineChatForm').onsubmit = e => {
+  e.preventDefault(); const value=$('timelineChatTarget').value; if(value==='') return;
+  activeChannel=Number(value); const kind=trackKind(activeChannel),key=trackKey(kind,activeChannel);
+  addedTimelineTracks.add(trackKey(kind,activeChannel));
+  try { localStorage.setItem(ADDED_TRACKS_STORAGE,JSON.stringify([...addedTimelineTracks])); } catch {}
+  hiddenTracks.delete(key); persistHiddenTracks(); focusedTrackKey=null; $('exitTrackFocus').hidden=true; $('trackSearch').value='';
+  $('timelineChatDialog').close(); syncComposer(); timeline();
+  const board=$('board'), row=[...board.querySelectorAll('.row[data-track-key]')].find(r=>r.dataset.trackKey===key);
+  if(row) { const bounds=board.getBoundingClientRect(), target=row.getBoundingClientRect(); if(target.bottom>bounds.bottom) board.scrollTop+=target.bottom-bounds.bottom; else if(target.top<bounds.top) board.scrollTop-=bounds.top-target.top; }
+};
 $('newChatTarget').onchange = () => { if($('newChatTarget').value!=='') openConversation(Number($('newChatTarget').value)); };
 $('search').oninput = sidebar;
 $('draft').oninput = () => { drafts[channel()] = $('draft').value; };
@@ -676,6 +701,7 @@ $('composer').onsubmit = async e => {
   if (atLatest) start = latest + span * .18 - span; drafts[channel()] = '';
   if (mode === 'chat') chat(); else { syncComposer(); timeline(); }
 };
+$('playheadClock').onclick=()=>{ const layouts=['seconds','milliseconds','minutes']; clockLayout=layouts[(layouts.indexOf(clockLayout)+1)%layouts.length]; try {localStorage.setItem('meshcore.timeline.clock-layout.v1',clockLayout);} catch {} updateTimeReadout(); };
 $('followToggle').onclick=()=>setFollow(!followLive);
 $('liveToggle').onclick=()=>setLiveTrack(!liveTrack);
 $('previousMessage').onclick=()=>seekPlayback(-1);
@@ -835,6 +861,7 @@ function keyboardTargetIsTextEntry(target) {
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape' && mode==='timeline') { closeReader(); return; }
   if(mode!=='timeline' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || keyboardTargetIsTextEntry(e.target)) return;
+  if(e.code==='Space' && e.target instanceof Element && e.target.closest('button')) return;
   if(e.code==='Space') { e.preventDefault(); togglePlayback(); return; }
   const key=e.key.toLowerCase();
   if(key==='j') { e.preventDefault(); playbackRunning ? adjustPlaybackSpeed(-1) : seekPlayback(-1); }
