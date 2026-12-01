@@ -73,6 +73,13 @@ function playheadClockText(t) {
   return date.toLocaleTimeString([],options);
 }
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:timeFormat==='12'}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toLocaleTimeString([], {hour12:timeFormat==='12',timeZone:'UTC'});
+function updateSystemClock() {
+  const now=new Date();
+  $('systemClock').dateTime=now.toISOString();
+  $('systemClock').textContent=now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:timeFormat==='12'});
+}
+updateSystemClock();
+setInterval(updateSystemClock,1000);
 const tickLabel = (t,now=false) => now ? 'NOW' : span>=86400 && live ? new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(t);
 function zoomLabel(seconds) {
   if(seconds>=86400) return `${Math.round(seconds/3600)}h`;
@@ -110,7 +117,7 @@ function syncPlaybackControls() {
   if(!$('playToggle')) return;
   $('playToggle').setAttribute('aria-pressed',String(playbackRunning));
   $('playToggle').setAttribute('aria-label',playbackRunning?'Pause message playback':'Play messages from cue');
-  $('playToggle').title=playbackRunning?'Pause message playback':'Play messages from cue · visual only';
+  $('playToggle').title=playbackRunning?'Pause message playback · Space / K':'Play messages from cue · Space / K';
   $('playToggle').querySelector('.play-icon').hidden=playbackRunning;
   $('playToggle').querySelector('.pause-icon').hidden=!playbackRunning;
   $('stopPlayback').disabled=!Number.isFinite(cueTime) && !playbackRunning && playbackIndex<0;
@@ -273,10 +280,10 @@ function newestTime(id) {
 function syncTrackingControls() {
   $('followToggle').setAttribute('aria-pressed',String(followLive));
   $('followToggle').setAttribute('aria-label',followLive?'Pause following latest':'Follow latest');
-  $('followToggle').title=followLive?'Pause following latest':'Follow latest';
+  $('followToggle').title=followLive?'Pause following latest · F':'Follow latest · F';
   $('liveToggle').setAttribute('aria-pressed',String(liveTrack));
   $('liveToggle').setAttribute('aria-label',liveTrack?'Stop live edge tracking':'Start live edge tracking');
-  $('liveToggle').title=liveTrack?'Stop live edge tracking':'Live edge';
+  $('liveToggle').title=liveTrack?'Stop live edge tracking · T':'Live edge · T';
   $('board').classList.toggle('live-tracking',liveTrack);
   updateTimeReadout();
   if(liveTrack) scheduleLiveFrame();
@@ -300,14 +307,15 @@ function setLiveTrack(enabled) {
   syncTrackingControls();syncPlaybackControls();
   timeline();
 }
-function zoom(next, fraction = .5) {
+function zoom(next, fraction = .5, anchorOverride = null) {
   followLive=false;
   syncTrackingControls();
   next = Math.max(20, Math.min(86400*7, next));
-  if(Number.isFinite(playheadTime)) {
-    const position=(playheadTime-start)/span;
+  const anchorTime=Number.isFinite(anchorOverride)?anchorOverride:playheadTime;
+  if(Number.isFinite(anchorTime)) {
+    const position=(anchorTime-start)/span;
     fraction=position>=0 && position<=1 ? position : .5;
-    start=playheadTime-next*fraction;
+    start=anchorTime-next*fraction;
   } else start += (span - next) * fraction;
   span = next;
 }
@@ -750,10 +758,14 @@ board.addEventListener('wheel', e => {
     return;
   }
   if(!lane) return;
-  if((e.ctrlKey || e.metaKey) && e.deltaY && !e.shiftKey && Math.abs(e.deltaX)<=Math.abs(e.deltaY)) {
+  if((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.deltaX || e.deltaY)) {
     e.preventDefault();
     const r=lane.getBoundingClientRect();
-    zoom(span*(e.deltaY<0?1/1.25:1.25),(e.clientX-r.left)/r.width);
+    const horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY);
+    const delta=horizontal?e.deltaX:e.deltaY;
+    const selectedAnchor=horizontal && selected && selected[0]===channel() && Number.isFinite(selected[1])?selected[1]:null;
+    if(liveTrack){liveTrack=false;liveLastSecond=-1;}
+    zoom(span*(delta<0?1/1.25:1.25),(e.clientX-r.left)/r.width,selectedAnchor);
     timeline();return;
   }
   if(e.ctrlKey || e.metaKey) return;
@@ -953,7 +965,7 @@ for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onc
 $('themeChoice').value=themeChoice;
 $('themeChoice').onchange=()=>{ themeChoice=$('themeChoice').value; localStorage.setItem('themeChoice',themeChoice); document.documentElement.dataset.theme=themeChoice; };
 $('timeFormat').value=timeFormat;
-$('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; localStorage.setItem('timeFormat',timeFormat); timeline(); render(); };
+$('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; localStorage.setItem('timeFormat',timeFormat); updateSystemClock(); if(mode==='chat') chat(); else timeline(); };
 $('transport').onchange=transport;
 $('settingsClose').onclick=()=> $('radio').close();
 $('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); selectSettingsPage(radioReady?($('radio').dataset.page||'radio'):'connection'); };
