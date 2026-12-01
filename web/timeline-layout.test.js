@@ -27,6 +27,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   }
   assert.doesNotMatch(source, /track-actions/);
   assert.match(source, /liveMarkerFraction/);
+  assert.match(source, /liveMarkerFraction = \.5/);
   assert.match(source, /start=now-span\*liveMarkerFraction/);
   assert.match(source, /liveMarkerFraction=Math\.max/);
   assert.match(source, /tick\.classList\.toggle\('now-marker',i===Math\.round\(liveMarkerFraction\*5\)\)/);
