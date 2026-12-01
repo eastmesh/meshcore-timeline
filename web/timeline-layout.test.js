@@ -32,4 +32,5 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /liveMarkerFraction=Math\.max/);
   assert.match(source, /tick\.classList\.toggle\('now-marker',i===Math\.round\(liveMarkerFraction\*5\)\)/);
   assert.match(html, /\.timeline-toolbar\{position:sticky;top:0;z-index:30/);
+  assert.match(html, /\.tick:last-child\{transform:translateX\(-100%\)\}/);
 });
