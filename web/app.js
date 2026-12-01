@@ -69,7 +69,6 @@ function visibleTrackKeys() { return new Set([...$('board').querySelectorAll('.r
 function updateTimeReadout(now=Date.now()/1000) {
   const box=document.querySelector('.playhead-readout');
   box.classList.toggle('live',liveTrack);
-  $('playheadTimeLabel').textContent=liveTrack?'LIVE · LOCAL TIME':'PLAYHEAD · LOCAL TIME';
   $('playheadTimeDisplay').textContent=liveTrack?clock(now):Number.isFinite(playheadTime)?clock(playheadTime):'—';
 }
 function updatePlaybackMarkers() {
@@ -454,6 +453,8 @@ function timeline() {
       r.classList.toggle('active',i===channel());
       const reorder=element('button','⠿','track-reorder');
       reorder.type='button';reorder.title=`Drag to reorder ${label}; focus and use Alt+Up/Down to move`;
+      const actions=element('div','','track-actions');
+      header.append(title,actions);actions.append(reorder);
       reorder.setAttribute('aria-label',`Reorder track: ${label}`);reorder.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');
       reorder.addEventListener('keydown',e=>{
         if(e.altKey && (e.key==='ArrowUp' || e.key==='ArrowDown')) {e.preventDefault();moveVisibleTrack(key,e.key==='ArrowUp'?-1:1);}
@@ -470,11 +471,11 @@ function timeline() {
       hide.setAttribute('aria-pressed',String(isHidden));
       hide.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><path d="m4 4 16 16"/></svg>';
       hide.onclick=e=>{e.stopPropagation();invalidatePlaybackQueue();hideTrack(kind,i);};
-      header.append(title,reorder,picker,hide);r.append(header,lane);
+      header.append(title,actions);actions.append(reorder,picker,hide);r.append(header,lane);
     } else r.append(title,lane);
     board.append(r);return lane;
   }
-  const ruler = row('Local time');
+  const ruler = row('');
   ruler.title='Click to set playback position';
   for(let i=0;i<=5;i++) {
     const time=start+i*span/5;
