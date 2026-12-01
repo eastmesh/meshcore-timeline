@@ -55,6 +55,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(html, /id="shortcutReference"/);
   assert.match(source, /localStorage\.getItem\('timeFormat'\)/);
   assert.match(source, /hour12:timeFormat==='12'/);
+  assert.match(source, /const tickLabel = .*now \? 'NOW'/);
   assert.match(source, /if\(liveTrack && hadTimeline && previous===undefined\) b\.classList\.add\('live-enter'\)/);
   assert.match(html, /\.live-enter\{animation:timeline-message-fade-in \.5s/);
   assert.match(html, /\.tick:last-child\{transform:translateX\(-100%\)\}/);

@@ -51,7 +51,7 @@ const element = (tag, text, cls) => { const el = document.createElement(tag); el
 let live = false, radioReady = false, byteLimit = 0;
 let timeFormat=localStorage.getItem('timeFormat')==='12'?'12':'24';
 const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:timeFormat==='12'}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toLocaleTimeString([], {hour12:timeFormat==='12',timeZone:'UTC'});
-const tickLabel = (t,now=false) => now ? `NOW · ${clock(Date.now()/1000)}` : span>=86400 && live ? new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(t);
+const tickLabel = (t,now=false) => now ? 'NOW' : span>=86400 && live ? new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(t);
 function zoomLabel(seconds) {
   if(seconds>=86400) return `${Math.round(seconds/3600)}h`;
   if(seconds>=3600){const hours=seconds/3600;return `${Number.isInteger(hours)?hours:hours.toFixed(1)}h`;}
