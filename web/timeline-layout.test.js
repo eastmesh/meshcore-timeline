@@ -25,6 +25,9 @@ test('preserves the existing timeline controls and track header layout', () => {
   for (const id of ['previousMessage','nextMessage','showAll','playToggle','playbackSpeed','stopPlayback','followToggle','liveToggle','timelineNewChat']) {
     assert.ok(html.includes(`id="${id}"`), id);
   }
+  assert.equal((html.match(/id="trackSearch"/g)||[]).length,1);
+  assert.match(html, /<header><strong>Farscape<\/strong><input id="trackSearch"/);
+  assert.match(html, /id="nextMessage"[\s\S]*?data-op="reset"/);
   assert.ok(html.includes('id="timelineChatDialog"'));
   assert.ok(html.includes('id="timelineChatTarget"'));
   assert.match(source, /\$\('timelineChatDialog'\)\.showModal\(\)/);
