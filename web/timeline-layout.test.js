@@ -59,4 +59,6 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /if\(liveTrack && hadTimeline && previous===undefined\) b\.classList\.add\('live-enter'\)/);
   assert.match(html, /\.live-enter\{animation:timeline-message-fade-in \.5s/);
   assert.match(html, /\.tick:last-child\{transform:translateX\(-100%\)\}/);
+  assert.match(html, /data-op="in"[\s\S]*M10 7v6M7 10h6M14\.5 14\.5 20 20/);
+  assert.match(html, /backdrop-filter:blur\(14px\)/);
 });
