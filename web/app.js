@@ -529,6 +529,7 @@ function timeline() {
       b.dataset.timelineKey=`${i}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
       b.dataset.stack=String(stack);
       const previous=oldPositions.get(b.dataset.timelineKey);
+      if(liveTrack && hadTimeline && previous===undefined) b.classList.add('live-enter');
       if(animateFollow && hadTimeline && previousSpan===span && (previous!==undefined || start!==previousStart)) {
         b.style.left=`${previous!==undefined?previous:(m[1]-previousStart)/previousSpan*lane.clientWidth}px`;
         followTargets.push([b,`${(m[1]-start)/span*100}%`]);
