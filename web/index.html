@@ -149,6 +149,39 @@ dialog::backdrop{background:#0009}.timeline-chat-body{display:grid;gap:12px;padd
 #board .track-color{position:absolute;width:1px;height:1px;min-width:0;min-height:0;opacity:0;pointer-events:none;overflow:hidden;padding:0;border:0}
 #board .track-reorder,#board .track-hide{color:color-mix(in srgb,var(--track) 35%,white)}
 @media(prefers-reduced-motion:reduce){#board .clip,#board .tick{transition:none!important}}
+/* Theme surface tokens */
+:root{--theme-ink:#ebeff2;--theme-muted:#b8c4cd;--theme-surface:#202326;--theme-input:#262e33;--theme-button:#293238;--theme-border:#52616b;--theme-ruler:#23282b;--theme-track:#17191b;--theme-lane:#14181a;--theme-bubble:#171b1e;--theme-chat:#292f34}
+html[data-theme="original"]{--theme-button:#272727;--theme-surface:#222;--theme-border:#555;--theme-ruler:#232323}
+html[data-theme="logic"]{--theme-button:#303133;--theme-surface:#242526;--theme-border:#55575a;--theme-ruler:#303133;--theme-track:#252628;--theme-lane:#202123}
+html[data-theme$="-light"]{color-scheme:light;--theme-ink:#202d35;--theme-muted:#4f6069;--theme-surface:#f8fafb;--theme-input:#fff;--theme-button:#fff;--theme-border:#aabcc5;--theme-ruler:#e6edf0;--theme-track:#edf2f4;--theme-lane:#f3f6f7;--theme-bubble:#f8fafb;--theme-chat:#eef3f5}
+html[data-theme="original-light"]{--theme-surface:#f6f6f6;--theme-button:#f9f9f9;--theme-ruler:#e4e4e4;--theme-track:#ededed;--theme-lane:#f5f5f5}
+html[data-theme="logic-light"]{--theme-surface:#eeeeef;--theme-button:#f4f4f5;--theme-ruler:#d8d9db;--theme-track:#dedfe1;--theme-lane:#e9e9ea;--theme-border:#a4a6a9}
+html[data-theme] #controls .icon-button:not([aria-pressed=true]):not(.has-hidden-tracks){background:var(--theme-button);color:var(--theme-ink);border-color:var(--theme-border)}
+html[data-theme] #draft{background:color-mix(in srgb,var(--active-track-color,#777) 10%,var(--theme-input));color:var(--theme-ink)}
+html[data-theme] #destination{color:var(--theme-ink)}
+html[data-theme] #board .row:first-child,html[data-theme] #board .row:first-child .name{background:var(--theme-ruler);color:var(--theme-ink)}
+html[data-theme] #board .row[data-track-key] .track-header,html[data-theme] #board .row[data-track-key] .track-header .name{background:color-mix(in srgb,var(--track) 12%,var(--theme-track));color:var(--theme-ink)}
+html[data-theme] #board .row[data-track-key].active .track-header .name{background:color-mix(in srgb,var(--track) 22%,var(--theme-track))}
+html[data-theme] #board .row[data-track-key] .lane{background-color:color-mix(in srgb,var(--track) 8%,var(--theme-lane))}
+html[data-theme] #board .row[data-track-key].active .lane{background-color:color-mix(in srgb,var(--track) 15%,var(--theme-lane))}
+html[data-theme] #board .row[data-track-key] .clip{background:color-mix(in srgb,var(--bubble-color,var(--track)) 12%,var(--theme-bubble));color:var(--theme-ink)}
+html[data-theme] #board .row[data-track-key] .clip[aria-current=true]{background:color-mix(in srgb,var(--bubble-color,var(--track)) 20%,var(--theme-bubble))}
+html[data-theme] #board .row[data-track-key] .clip.dm-failed{background:var(--theme-bubble);border-color:#d55252}
+html[data-theme] #board .track-reorder,html[data-theme] #board .track-hide{color:var(--theme-muted)}
+html[data-theme$="-light"] dialog,html[data-theme$="-light"] #radioTabs{background:var(--theme-surface);color:var(--theme-ink);border-color:var(--theme-border)}
+html[data-theme$="-light"] .settings-header,html[data-theme$="-light"] .settings-page fieldset{border-color:var(--theme-border)}
+html[data-theme$="-light"] .settings-page legend,html[data-theme$="-light"] .settings-summary,html[data-theme$="-light"] #conversations h2{color:var(--theme-muted)}
+html[data-theme$="-light"] .chatlog article,html[data-theme$="-light"] #reader,html[data-theme$="-light"] #roomControls{background:var(--theme-chat);color:var(--theme-ink)}
+html[data-theme$="-light"] .chatlog article.outgoing{background:#d8e9f2;color:#20323b}html[data-theme$="-light"] .chatlog article.outgoing time,html[data-theme$="-light"] .dm-delivery{color:#405b68}
+html[data-theme$="-light"] #board .tick.now-marker{color:#a92e25}
+html[data-theme$="-light"] .settings-header{background:var(--theme-surface);color:var(--theme-ink)}
+html[data-theme$="-light"] #controls .icon-button[aria-pressed=true]:not(#liveToggle):not(#showAll):not(#playToggle){background:#d8edf7;color:#164761;border-color:#4b9bc2}
+html[data-theme$="-light"] #controls .icon-button[aria-pressed=true] svg{stroke:currentColor}
+html[data-theme$="-light"] #radioTabs button[aria-pressed=true]{background:#cfe4ee;color:#173e52;border-color:#578da6}
+#board.compact-tracks .track-actions {display:none}
+#board.compact-tracks .track-header{gap:0;overflow:hidden}
+#board.compact-tracks .track-header .name{height:100%;min-height:0;padding:3px 8px}
+#board.compact-tracks .clip {top:0!important;height:100%;min-height:0;max-height:100%!important;padding:3px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;line-height:24px;border-radius:4px}
 </style>
 <header><strong>Farscape</strong><input id="trackSearch" type="search" aria-label="Search timeline tracks" placeholder="Search tracks"><small id="connection">Loading…</small><nav aria-label="View" class="view-nav"><button id="chatTab" aria-pressed="false">Chat</button><button id="timelineTab" aria-pressed="true">Timeline</button></nav><button id="radioButton">Settings</button></header>
 <main><section id="chat" class="chat-layout" hidden><aside aria-label="Conversations"><input id="search" type="search" aria-label="Search conversations" placeholder="Search conversations"><div class="new-chat"><select id="newChatTarget" aria-label="New chat destination"><option>Choose a destination…</option></select><button id="newChat" type="button">Start chat</button></div><div id="conversations"></div></aside><div class="conversation"><div class="chat-heading"><h1 id="chatTitle"></h1></div><div id="roomControls" hidden><input id="roomPassword" type="password" autocomplete="off" aria-label="Room password" placeholder="Room password"><button id="roomJoin">Log in</button><button id="roomResync" type="button">Resume room delivery</button><button id="roomLeave">Log out</button><span id="roomStatus" role="status"></span></div><div class="chatlog" id="messages" aria-label="Messages"></div><div id="chatComposer"><form id="composer"><strong id="destination" aria-live="polite"></strong><input id="draft" aria-label="Message" placeholder="Write a demo message…" required maxlength="160"><button>Add demo message</button></form><p class="muted" id="demoNotice">Demo messages stay in this page. Nothing is transmitted.</p></div></div></section>

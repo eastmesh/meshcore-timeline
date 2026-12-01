@@ -443,6 +443,7 @@ function read(group, message) {
 }
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
+  board.classList.toggle('compact-tracks', trackHeightScale === .5);
   const oldPositions=new Map([...board.querySelectorAll('.clip[data-timeline-key],.tick[data-timeline-key]')].map(el=>[el.dataset.timelineKey,el.offsetLeft]));
   const previousStart=start, previousSpan=span, hadTimeline=!!board.querySelector('.row[data-track-key]');
   const animateFollow=followLive && !liveTrack;
@@ -508,7 +509,8 @@ function timeline() {
   }
   tracks.forEach(({name,id:i,kind}) => {
     const lane=row(kind==='channel'?name:`${kind==='dm'?'DM':'Room'} · ${name}`,i,kind);
-    const rowHeight=160*trackHeightScale;
+    const compactTrackHeight=window.matchMedia('(max-width:580px)').matches?44:32;
+    const rowHeight=trackHeightScale === .5 ? compactTrackHeight : 160*trackHeightScale;
     lane.parentElement.style.height=`${rowHeight}px`;
     lane.parentElement.style.minHeight=`${rowHeight}px`;
     lane.style.setProperty('--track-row-height',`${rowHeight}px`);
