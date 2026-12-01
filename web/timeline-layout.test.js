@@ -29,7 +29,9 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.ok(html.includes('id="timelineChatTarget"'));
   assert.match(source, /\$\('timelineChatDialog'\)\.showModal\(\)/);
   assert.match(source, /activeChannel=Number\(value\);\s*\$\('timelineChatDialog'\)\.close\(\)/);
-  assert.doesNotMatch(source, /track-actions/);
+  assert.match(source, /header\.append\(title,picker,actions\)/);
+  assert.match(source, /actions\.append\(reorder,hide\)/);
+  assert.match(html, /\.track-header\{position:sticky;left:0;z-index:2;display:flex;flex-direction:column/);
   assert.match(source, /liveMarkerFraction/);
   assert.match(source, /liveMarkerFraction = \.5/);
   assert.match(source, /start=now-span\*liveMarkerFraction/);

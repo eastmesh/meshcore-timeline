@@ -467,7 +467,9 @@ function timeline() {
       hide.setAttribute('aria-pressed',String(isHidden));
       hide.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><path d="m4 4 16 16"/></svg>';
       hide.onclick=e=>{e.stopPropagation();invalidatePlaybackQueue();hideTrack(kind,i);};
-      header.append(title,reorder,picker,hide);r.append(header,lane);
+      const actions=element('div','','track-actions');
+      actions.append(reorder,hide);
+      header.append(title,picker,actions);r.append(header,lane);
     } else r.append(title,lane);
     board.append(r);return lane;
   }
