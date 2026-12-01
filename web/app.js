@@ -49,7 +49,8 @@ let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0;
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
-const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:false}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toISOString().slice(11,19);
+let timeFormat=localStorage.getItem('timeFormat')==='12'?'12':'24';
+const clock = t => live ? new Date(t*1000).toLocaleTimeString([], {hour12:timeFormat==='12'}) : new Date(Date.UTC(2000,0,1,14,0,Math.round(t))).toLocaleTimeString([], {hour12:timeFormat==='12',timeZone:'UTC'});
 const tickLabel = (t,now=false) => now ? `NOW · ${clock(Date.now()/1000)}` : span>=86400 && live ? new Date(t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : clock(t);
 function zoomLabel(seconds) {
   if(seconds>=86400) return `${Math.round(seconds/3600)}h`;
@@ -892,6 +893,8 @@ function selectSettingsPage(page) {
   for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.setAttribute('aria-pressed',String(tab.dataset.settingsTab===page));
 }
 for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onclick=()=>selectSettingsPage(tab.dataset.settingsTab);
+$('timeFormat').value=timeFormat;
+$('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; localStorage.setItem('timeFormat',timeFormat); timeline(); render(); };
 $('transport').onchange=transport;
 $('settingsClose').onclick=()=> $('radio').close();
 $('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); selectSettingsPage(radioReady?($('radio').dataset.page||'radio'):'connection'); };

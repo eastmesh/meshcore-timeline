@@ -49,6 +49,12 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /playbackRunning \? adjustPlaybackSpeed\(-1\) : seekPlayback\(-1\)/);
   assert.match(source, /playbackRunning \? adjustPlaybackSpeed\(1\) : seekPlayback\(1\)/);
   assert.match(source, /if\(!Number\.isFinite\(cueTime\)\) setCuePoint\(\)/);
+  assert.match(html, /data-settings-tab="display"/);
+  assert.match(html, /data-settings-tab="shortcuts"/);
+  assert.match(html, /id="timeFormat"/);
+  assert.match(html, /id="shortcutReference"/);
+  assert.match(source, /localStorage\.getItem\('timeFormat'\)/);
+  assert.match(source, /hour12:timeFormat==='12'/);
   assert.match(source, /if\(liveTrack && hadTimeline && previous===undefined\) b\.classList\.add\('live-enter'\)/);
   assert.match(html, /\.live-enter\{animation:timeline-message-fade-in \.5s/);
   assert.match(html, /\.tick:last-child\{transform:translateX\(-100%\)\}/);
