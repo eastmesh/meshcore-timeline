@@ -7,7 +7,7 @@ const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 
 test('moves the playhead time box into the existing cue toolbar slot', () => {
   const controls = html.match(/<div class="tools" id="controls">([\s\S]*?)<\/div><\/div><p id="timelineNotice"/)?.[1] ?? '';
-  assert.ok(controls.includes('id="setCue"'));
+  assert.ok(!controls.includes('id="setCue"'));
   assert.equal((controls.match(/playheadTimeDisplay/g)||[]).length, 1);
   assert.match(controls, /id="playheadTimeDisplay"[\s\S]*?id="playToggle"/, 'time box is immediately before the play button');
   assert.ok(!controls.includes('id="cueLabel"'));
@@ -46,6 +46,9 @@ test('preserves the existing timeline controls and track header layout', () => {
   for (const key of ['j','k','l','t','arrowleft','arrowright','home','end','f']) assert.match(source, new RegExp(`key==='${key}'`));
   assert.match(source, /key==='\+' \|\| key==='='/);
   assert.match(source, /key==='-' \|\| key==='_'/);
+  assert.match(source, /playbackRunning \? adjustPlaybackSpeed\(-1\) : seekPlayback\(-1\)/);
+  assert.match(source, /playbackRunning \? adjustPlaybackSpeed\(1\) : seekPlayback\(1\)/);
+  assert.match(source, /if\(!Number\.isFinite\(cueTime\)\) setCuePoint\(\)/);
   assert.match(source, /if\(liveTrack && hadTimeline && previous===undefined\) b\.classList\.add\('live-enter'\)/);
   assert.match(html, /\.live-enter\{animation:timeline-message-fade-in \.5s/);
   assert.match(html, /\.tick:last-child\{transform:translateX\(-100%\)\}/);

@@ -360,6 +360,15 @@ function tickTimedPlayback(now=performance.now()) {
   updatePlaybackMarkers();
   if(last && playheadTime>=last[1]) {pausePlayback();$('timelineNotice').textContent='Playback reached the last visible message.';$('timelineNotice').hidden=false;}
 }
+function adjustPlaybackSpeed(direction) {
+  const speeds=['jump','1','2','4','8','16'];
+  let index=speeds.indexOf(playbackSpeed);
+  index=Math.max(0,Math.min(speeds.length-1,index+(direction>0?1:-1)));
+  playbackSpeed=speeds[index];
+  $('playbackSpeed').value=playbackSpeed;
+  if(playbackRunning) startPlaybackTimer();
+  syncPlaybackControls();
+}
 function startPlaybackTimer() {
   if(playbackTimer) clearInterval(playbackTimer);
   playbackClockTime=playheadTime;playbackClockAt=performance.now();
@@ -648,7 +657,6 @@ $('followToggle').onclick=()=>setFollow(!followLive);
 $('liveToggle').onclick=()=>setLiveTrack(!liveTrack);
 $('previousMessage').onclick=()=>seekPlayback(-1);
 $('nextMessage').onclick=()=>seekPlayback(1);
-$('setCue').onclick=setCuePoint;
 $('playToggle').onclick=togglePlayback;
 $('playbackSpeed').onchange=()=>{
   if(playbackRunning && playbackSpeed!=='jump') tickTimedPlayback();
@@ -798,9 +806,9 @@ document.addEventListener('keydown',e=>{
   if(mode!=='timeline' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || keyboardTargetIsTextEntry(e.target)) return;
   if(e.code==='Space') { e.preventDefault(); togglePlayback(); return; }
   const key=e.key.toLowerCase();
-  if(key==='j') { e.preventDefault(); seekPlayback(-1); }
+  if(key==='j') { e.preventDefault(); playbackRunning ? adjustPlaybackSpeed(-1) : seekPlayback(-1); }
   else if(key==='k') { e.preventDefault(); togglePlayback(); }
-  else if(key==='l') { e.preventDefault(); seekPlayback(1); }
+  else if(key==='l') { e.preventDefault(); playbackRunning ? adjustPlaybackSpeed(1) : seekPlayback(1); }
   else if(key==='arrowleft') { e.preventDefault(); seekPlayback(-1); }
   else if(key==='arrowright') { e.preventDefault(); seekPlayback(1); }
   else if(key==='home') { e.preventDefault(); $('controls').querySelector('[data-op="earlier"]')?.click(); }
