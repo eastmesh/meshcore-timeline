@@ -798,11 +798,13 @@ document.addEventListener('keydown',e=>{
   if(mode!=='timeline' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || keyboardTargetIsTextEntry(e.target)) return;
   if(e.code==='Space') { e.preventDefault(); togglePlayback(); return; }
   const key=e.key.toLowerCase();
-  if(key==='arrowleft') { e.preventDefault(); seekPlayback(-1); }
+  if(key==='j') { e.preventDefault(); seekPlayback(-1); }
+  else if(key==='k') { e.preventDefault(); togglePlayback(); }
+  else if(key==='l') { e.preventDefault(); seekPlayback(1); }
+  else if(key==='arrowleft') { e.preventDefault(); seekPlayback(-1); }
   else if(key==='arrowright') { e.preventDefault(); seekPlayback(1); }
   else if(key==='home') { e.preventDefault(); $('controls').querySelector('[data-op="earlier"]')?.click(); }
   else if(key==='end') { e.preventDefault(); $('controls').querySelector('[data-op="reset"]')?.click(); }
-  else if(key==='l') { e.preventDefault(); setLiveTrack(!liveTrack); }
   else if(key==='f') { e.preventDefault(); setFollow(!followLive); }
   else if(key==='+' || key==='=') { e.preventDefault(); zoom(span/1.5); }
   else if(key==='-' || key==='_') { e.preventDefault(); zoom(span*1.5); }

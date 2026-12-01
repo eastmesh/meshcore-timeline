@@ -43,7 +43,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(html, /\.timeline-toolbar\{position:sticky;top:0;z-index:30/);
   assert.match(source, /function keyboardTargetIsTextEntry/);
   assert.match(source, /keyboardTargetIsTextEntry\(e\.target\)/);
-  for (const key of ['arrowleft','arrowright','home','end','l','f']) assert.match(source, new RegExp(`key==='${key}'`));
+  for (const key of ['j','k','l','arrowleft','arrowright','home','end','f']) assert.match(source, new RegExp(`key==='${key}'`));
   assert.match(source, /key==='\+' \|\| key==='='/);
   assert.match(source, /key==='-' \|\| key==='_'/);
   assert.match(source, /if\(liveTrack && hadTimeline && previous===undefined\) b\.classList\.add\('live-enter'\)/);
