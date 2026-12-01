@@ -805,6 +805,7 @@ document.addEventListener('keydown',e=>{
   else if(key==='arrowright') { e.preventDefault(); seekPlayback(1); }
   else if(key==='home') { e.preventDefault(); $('controls').querySelector('[data-op="earlier"]')?.click(); }
   else if(key==='end') { e.preventDefault(); $('controls').querySelector('[data-op="reset"]')?.click(); }
+  else if(key==='t') { e.preventDefault(); setLiveTrack(!liveTrack); }
   else if(key==='f') { e.preventDefault(); setFollow(!followLive); }
   else if(key==='+' || key==='=') { e.preventDefault(); zoom(span/1.5); }
   else if(key==='-' || key==='_') { e.preventDefault(); zoom(span*1.5); }
