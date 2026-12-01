@@ -41,6 +41,11 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /liveMarkerFraction=Math\.max/);
   assert.match(source, /tick\.classList\.toggle\('now-marker',i===Math\.round\(liveMarkerFraction\*5\)\)/);
   assert.match(html, /\.timeline-toolbar\{position:sticky;top:0;z-index:30/);
+  assert.match(source, /function keyboardTargetIsTextEntry/);
+  assert.match(source, /keyboardTargetIsTextEntry\(e\.target\)/);
+  for (const key of ['arrowleft','arrowright','home','end','l','f']) assert.match(source, new RegExp(`key==='${key}'`));
+  assert.match(source, /key==='\+' \|\| key==='='/);
+  assert.match(source, /key==='-' \|\| key==='_'/);
   assert.match(source, /if\(liveTrack && hadTimeline && previous===undefined\) b\.classList\.add\('live-enter'\)/);
   assert.match(html, /\.live-enter\{animation:timeline-message-fade-in \.5s/);
   assert.match(html, /\.tick:last-child\{transform:translateX\(-100%\)\}/);
