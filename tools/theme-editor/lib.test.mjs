@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizeIcon, ICONS, sanitizeValue, sanitizeSelector, normalizeOverrides, applyToSources, parseBuiltIns, normalizeTheme, themeCss, validateThemes, LAYOUT_FIELDS } from './lib.mjs';
+import { normalizeIcon, ICONS, sanitizeValue, sanitizeSelector, normalizeOverrides, parseBuiltIns, normalizeTheme, themeCss, validateThemes, LAYOUT_FIELDS } from './lib.mjs';
 
 const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
-const app = readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8');
 const sample = { label: 'Sunset Glow', scheme: 'dark', colors: { ink: '#ffeedd' }, layout: { buttonRadius: 99, trackHeaderWidth: 1 } };
 
 test('normalizeTheme prefixes ids, fills defaults and clamps layout values', () => {
@@ -34,22 +33,6 @@ test('every generated selector is scoped to the theme', () => {
   }
 });
 
-test('apply is idempotent, reversible, and keeps the companion contract intact', () => {
-  const once = applyToSources({ html, app }, [sample]);
-  const twice = applyToSources(once, [sample]);
-  assert.deepEqual(twice, once);
-  assert.match(once.html, /<option value="x-sunset-glow">Sunset Glow<\/option>/);
-  assert.match(once.html, /html\[data-theme="x-sunset-glow"\]\{/);
-  assert.match(once.app, /'studio80-light'\/\*custom-themes:begin\*\/,'x-sunset-glow'\/\*custom-themes:end\*\/\]\.includes\(themeChoice\)/);
-  new Function(once.app.slice(once.app.indexOf('let themeChoice='), once.app.indexOf('let clockLayout=')).replace(/^.*localStorage.*$/m, '').replace(/document\.documentElement\.dataset\.theme=themeChoice;/, ''));
-  const removed = applyToSources(once, []);
-  assert.equal(removed.html.includes('x-sunset-glow'), false);
-  assert.equal(removed.app.includes('x-sunset-glow'), false);
-  const strip = (h) => h.replace(/\s*\/\* custom-themes:begin \*\/\s*\/\* custom-themes:end \*\/\s*/, '\n').replace('<!--custom-themes:begin--><!--custom-themes:end-->', '');
-  assert.equal(strip(removed.html), strip(html));
-  assert.equal(removed.app.replace('/*custom-themes:begin*//*custom-themes:end*/', ''), app);
-});
-
 test('built-in themes parse with real palette values', () => {
   const themes = parseBuiltIns(html);
   const aurora = themes.find(t => t.id === 'aurora');
@@ -57,8 +40,6 @@ test('built-in themes parse with real palette values', () => {
   assert.equal(aurora.colors.accent, '#9de5ed');
   assert.equal(themes.find(t => t.id === 'amber-light').scheme, 'light');
   assert.ok(themes.length >= 15);
-  // Applying custom themes must not change what is parsed as built-in.
-  assert.deepEqual(parseBuiltIns(applyToSources({ html, app }, [sample]).html), themes);
 });
 
 test('element overrides are sanitised and scoped', () => {

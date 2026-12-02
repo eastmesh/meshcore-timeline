@@ -24,19 +24,40 @@ jobs:
         run: python3 tools/third_party_notices.py --check
       - name: Test
         run: cargo test --locked
-      - name: Build web service
+      - name: Build web service and theme editor
         run: cargo build --release --locked
       - name: Package web service
         run: |
           d=$BIN-${GITHUB_REF_NAME}-linux-x86_64
           mkdir -p "$d"
-          cp target/release/$BIN README.md INSTALL.md EASTMESH.md LICENSE THIRD-PARTY-NOTICES.txt assets/fonts/Lora-OFL.txt "$d/"
+          cp target/release/$BIN target/release/farscape-theme-editor README.md INSTALL.md EASTMESH.md LICENSE THIRD-PARTY-NOTICES.txt assets/fonts/Lora-OFL.txt "$d/"
           tar czf "$d.tar.gz" "$d"
       - uses: actions/upload-artifact@v4
         with: { name: linux-web-service, path: "meshcore-rust-client-*-linux-x86_64.tar.gz" }
 
+  windows-editor:
+    name: Theme editor (Windows .zip)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - name: Test
+        run: cargo test --locked themes
+      - name: Build theme editor
+        run: cargo build --release --locked --bin farscape-theme-editor
+      - name: Package theme editor
+        shell: bash
+        run: |
+          d=farscape-theme-editor-${GITHUB_REF_NAME}-windows-x86_64
+          mkdir -p "$d"
+          cp target/release/farscape-theme-editor.exe LICENSE THIRD-PARTY-NOTICES.txt assets/fonts/Lora-OFL.txt "$d/"
+          7z a "$d.zip" "$d"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-theme-editor, path: "farscape-theme-editor-*-windows-x86_64.zip" }
+
   release:
-    needs: [linux]
+    needs: [linux, windows-editor]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -57,6 +78,9 @@ jobs:
 
           ## Linux x86_64
           Download and extract \`$BIN-$tag-linux-x86_64.tar.gz\`, or follow [INSTALL.md](https://github.com/${GITHUB_REPOSITORY}/blob/$tag/INSTALL.md) to install the boot-enabled service on Debian/Ubuntu-family distributions.
+
+          ## Theme editor
+          \`farscape-theme-editor\` (in the Linux archive, and as \`farscape-theme-editor-$tag-windows-x86_64.zip\` for Windows) is a standalone program: run it, edit themes in your browser, and they appear in Farscape under Settings → Display after a refresh. No other software is needed.
 
           The service has no login or TLS. Do not expose it to untrusted networks or the public internet. Verify the archive with \`SHA256SUMS.txt\`. Licensed under GPL-3.0-only; see \`THIRD-PARTY-NOTICES.txt\`.
           EOF

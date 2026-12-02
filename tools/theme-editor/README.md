@@ -1,23 +1,17 @@
-# Theme & layout editor
+# Farscape theme editor
 
-A standalone developer tool for editing Farscape themes and layout. It is **not** part of the companion: nothing in `src/` or `web/` imports it, and it is not embedded in the binary. Requires Node 18+; no dependencies.
+A standalone program for making your own Farscape themes and layouts. Nothing else needs to be installed: no Node, no source checkout, no terminal.
 
-```sh
-node tools/theme-editor/server.mjs            # http://127.0.0.1:8899/  (--port N to change)
-node tools/theme-editor/server.mjs apply      # write custom-themes.json into web/ without the UI
-node --test tools/theme-editor/lib.test.mjs   # tests
-```
+## For users
 
-## How it works
+1. **Windows:** unzip `farscape-theme-editor-…-windows-x86_64.zip` and double-click `farscape-theme-editor.exe`. A console window opens and stays open while the editor runs; close it to quit. If SmartScreen warns, choose *More info → Run anyway* (the program is unsigned).
+   **Linux Mint / Ubuntu:** extract the release archive, then right-click `farscape-theme-editor` → *Run*, or run `./farscape-theme-editor` in a terminal. (If the file manager only offers to open it as text, tick *Allow executing as program* in the file's Properties → Permissions.)
+2. Your browser opens the editor. Make a theme, then press **Save**.
+3. Refresh Farscape and choose your theme under **Settings → Display → Interface style**.
 
-- The preview is the **real** `web/index.html` and `web/app.js`, served against a mock backend with sample channels, DMs and a failed message. No radio or network is touched, and sending is a no-op. The preview also works at tablet and phone widths.
-- Editing a colour or layout control restyles the preview live. Use **Save** to write `tools/theme-editor/custom-themes.json` (commit this file; it is the source of truth for custom themes).
-- **Apply to companion** (or the `apply` command) regenerates three marked blocks in the companion, then you review and commit the diff:
-  - `/* custom-themes:begin */ … /* custom-themes:end */` at the end of the `<style>` in `web/index.html`
-  - `<!--custom-themes:begin--> … <!--custom-themes:end-->` inside the `#themeChoice` select
-  - `/*custom-themes:begin*/ … /*custom-themes:end*/` in the theme allow-list in `web/app.js`
+Themes are stored in the same folder Farscape keeps its other settings (`%APPDATA%\meshcore-client\themes.json` on Windows, `~/.local/share/meshcore-client/themes.json` on Linux). **Export…** and **Import…** move themes between computers. The editor does not need Farscape running, and Farscape does not need the editor running. If Farscape's theme list doesn't show your theme, check both programs use the same user account.
 
-  Applying is idempotent. Deleting a theme and applying again removes it. Hand-written code outside the markers is never touched.
+The editor listens only on `127.0.0.1` (this computer), starting at port 8899 and using the next free port if that is busy. `--port N` picks a port and `--no-open` skips opening the browser.
 
 ## Editing in the preview (WYSIWYG)
 
@@ -44,3 +38,21 @@ Custom themes get ids `x-<name>`, and every generated rule is scoped to `html[da
 ## Limits
 
 Built-in themes with bespoke CSS (e.g. the ’80s studio mixer's textures) can't be edited as tokens, only duplicated for their palette. Gradients, textures and per-element tweaks beyond the controls above still mean editing `web/index.html` by hand.
+
+## For developers
+
+It is a second binary in the main Cargo project (`src/bin/theme-editor.rs`), built with the service:
+
+```sh
+cargo build --release --locked --bin farscape-theme-editor
+cargo run --locked --bin farscape-theme-editor
+node --test tools/theme-editor/lib.test.mjs   # editor library tests (Node 18+, tests only)
+cargo test --locked themes                    # theme file validation tests
+```
+
+- `editor.html` and `lib.mjs` (this folder) are compiled into the binary together with a copy of `web/index.html`, `web/app.js` and the bundled fonts, so the preview always matches the build.
+- The preview is the real Farscape page running against a built-in mock backend (sample channels, DMs and a failed message). No radio or network is touched, and sending does nothing.
+- **Save** sends each theme's generated CSS plus its editable data to `src/themes.rs`, which validates it (id namespace `x-…`, every line scoped to that theme, `@media` only, no `url()` except bundled inline icons, no `@import`, no backslashes, size limits) and writes `themes.json`.
+- The Farscape service serves that file as `/custom-themes.css` and `/custom-themes.json` (read per request). `web/app.js` adds the themes to the dropdown, and falls back to Modern if a saved theme no longer exists.
+- The validation is defence in depth, not a sandbox: `themes.json` is the user's own local file.
+- Releases: the Linux archive contains the editor; the Windows job in `.github/workflows/release.yml` builds `farscape-theme-editor.exe`. The Windows build has not been run from the development container, so check the first release artifact on a Windows machine.

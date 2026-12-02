@@ -73,7 +73,7 @@ const element = (tag, text, cls) => { const el = document.createElement(tag); el
 let live = false, radioReady = false, byteLimit = 0;
 let themeChoice='modern';
 try { themeChoice=localStorage.getItem('themeChoice'); } catch {}
-if(!['modern','modern-light','original','original-light','logic','logic-light','mixer','aurora','aurora-light','field','field-light','amber','amber-light','studio80','studio80-light'].includes(themeChoice)) themeChoice='modern';
+if(!['modern','modern-light','original','original-light','logic','logic-light','mixer','aurora','aurora-light','field','field-light','amber','amber-light','studio80','studio80-light'].includes(themeChoice) && !/^x-[a-z0-9-]{1,38}$/.test(themeChoice||'')) themeChoice='modern';
 document.documentElement.dataset.theme=themeChoice;
 let timeFormat='24';
 try { if(localStorage.getItem('timeFormat')==='12') timeFormat='12'; } catch {}
@@ -1235,6 +1235,12 @@ function selectSettingsPage(page) {
 for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onclick=()=>selectSettingsPage(tab.dataset.settingsTab);
 $('themeChoice').value=themeChoice;
 $('themeChoice').onchange=()=>{ themeChoice=$('themeChoice').value; document.documentElement.dataset.theme=themeChoice; try{localStorage.setItem('themeChoice',themeChoice);}catch{} };
+fetch('custom-themes.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).then(list=>{
+  if(!Array.isArray(list)) return;
+  const select=$('themeChoice');
+  for(const t of list){ if(!/^x-[a-z0-9-]{1,38}$/.test(t.id)) continue; const option=document.createElement('option'); option.value=t.id; option.textContent=String(t.label||t.id); select.append(option); }
+  if(themeChoice.startsWith('x-')) { if(list.some(t=>t.id===themeChoice)) select.value=themeChoice; else { themeChoice='modern'; document.documentElement.dataset.theme=themeChoice; select.value=themeChoice; } }
+}).catch(()=>{});
 for(const [id,attribute] of [['messageOutlines','messageOutlines'],['buttonOutlines','buttonOutlines']]) {
   let enabled=true;
   try { enabled=localStorage.getItem(id)!=='off'; } catch {}

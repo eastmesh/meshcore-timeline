@@ -4,6 +4,7 @@ mod app;
 mod link;
 mod proto;
 mod store;
+mod themes;
 mod util;
 mod web;
 

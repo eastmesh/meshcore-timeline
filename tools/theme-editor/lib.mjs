@@ -1,8 +1,6 @@
-// Theme & layout model shared by the editor page (browser) and the CLI/server (Node).
-// Zero dependencies. The companion never imports this file.
+// Theme & layout model, CSS generation and sanitising. Runs in the editor page (browser) and in the tests (Node).
+// Zero dependencies. The Farscape service never imports this file; it only reads the CSS the editor saves.
 
-export const BEGIN = 'custom-themes:begin';
-export const END = 'custom-themes:end';
 export const ID_PREFIX = 'x-';
 
 export const COLOR_FIELDS = [
@@ -252,7 +250,7 @@ export function themeCss(input) {
   const BTN = `:is(#controls,body>header,#radio,#timelineChatDialog,#composer) button:not(.name)`;
   const desktop = (css) => `@media(min-width:581px){${css}}`;
   const rules = [
-    `/* ${t.label} (${t.id}) */`,
+    `/* ${t.label.replace(/[^\w .-]/g, "")} (${t.id}) */`,
     `${S}{color-scheme:${t.scheme};--theme-ink:${c.ink};--theme-muted:${c.muted};--theme-surface:${c.surface};--theme-input:${c.input};--theme-button:${c.button};--theme-border:${c.border};--theme-ruler:${c.ruler};--theme-track:${c.track};--theme-lane:${c.lane};--theme-bubble:${c.bubble};--theme-chat:${c.chat};--scene-body:${c.body};--scene-header:linear-gradient(115deg,${c.headerFrom},${c.headerTo});--scene-accent:${c.accent};--scene-active:${c.active};--scene-outgoing:${c.outgoing}}`,
     `${S} body{background:var(--scene-body);color:var(--theme-ink);font-family:${FONTS[l.font].css}}`,
     `${S} body>header{background:var(--scene-header);color:var(--theme-ink);border-color:var(--theme-border);backdrop-filter:none;box-shadow:none}`,
@@ -290,39 +288,10 @@ export function allCss(themes) {
 
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function replaceBlock(text, open, close, body, anchor) {
-  const re = new RegExp(`${escRe(open)}[\\s\\S]*?${escRe(close)}`);
-  const block = `${open}${body}${close}`;
-  if (re.test(text)) return text.replace(re, () => block);
-  return anchor(text, block);
-}
-
-/** Write the themes into the companion sources between markers (idempotent). Returns the new {html, app}. */
-export function applyToSources({ html, app }, themes) {
-  const list = validateThemes(themes);
-  const css = list.length ? `\n${allCss(list)}\n` : '\n';
-  const options = list.map(t => `<option value="${t.id}">${t.label}</option>`).join('');
-  let outHtml = replaceBlock(html, `/* ${BEGIN} */`, `/* ${END} */`, css, (src, block) => {
-    const i = src.lastIndexOf('</style>');
-    if (i < 0) throw new Error('index.html has no </style>');
-    return `${src.slice(0, i)}\n${block}\n${src.slice(i)}`;
-  });
-  outHtml = replaceBlock(outHtml, `<!--${BEGIN}-->`, `<!--${END}-->`, options, (src, block) => {
-    const m = /(<select id="themeChoice">[\s\S]*?)(<\/select>)/.exec(src);
-    if (!m) throw new Error('index.html has no #themeChoice select');
-    return src.slice(0, m.index + m[1].length) + block + src.slice(m.index + m[1].length);
-  });
-  const ids = list.map(t => `,'${t.id}'`).join('');
-  const listRe = /(\[(?:'[a-z0-9-]+',?)+?)(?:\/\*custom-themes:begin\*\/[^\]]*?\/\*custom-themes:end\*\/)?(\]\.includes\(themeChoice\))/;
-  if (!listRe.test(app)) throw new Error('app.js theme allow-list not found');
-  const outApp = app.replace(listRe, (_, head, tail) => `${head}/*${BEGIN}*/${ids}/*${END}*/${tail}`);
-  return { html: outHtml, app: outApp };
-}
-
 /** Read the built-in themes (id, label, colours where the stylesheet defines them) from index.html. */
 export function parseBuiltIns(html) {
   const select = /<select id="themeChoice">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
-  const withoutCustom = select.replace(/<!--custom-themes:begin-->[\s\S]*?<!--custom-themes:end-->/, '');
+  const withoutCustom = select;
   const options = [...withoutCustom.matchAll(/<option value="([^"]+)">([^<]*)<\/option>/g)].map(m => ({ id: m[1], label: m[2] }));
   const style = html.slice(html.indexOf('<style>'), html.lastIndexOf('</style>'));
   const vars = (body) => Object.fromEntries([...body.matchAll(/--([a-z-]+):((?:[^;{}()]|\([^)]*\))+)/g)].map(m => [m[1], m[2].trim()]));

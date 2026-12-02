@@ -33,6 +33,10 @@ These screenshots show sample traffic, not messages from a live radio.
 - Click a track name to choose its color. Drag its handle to reorder it, or use Alt+Up/Down while the handle is focused. Use its eye to hide or unhide it; **Show all** temporarily reveals hidden tracks without clearing their saved choices. Track display preferences are local to the browser.
 - **Follow latest** follows the selected conversation's newest message; **Live edge** tracks the current time. The top-right readout turns red and displays current local time while Live edge is active.
 
+## Custom themes
+
+The separate **Farscape theme editor** (a standalone program in the release downloads; see [tools/theme-editor](tools/theme-editor/README.md)) lets you restyle Farscape in a WYSIWYG editor: colours, borders, layout, icons, and drag-to-move elements. Your themes appear under Settings → Display.
+
 ## Linux installation
 
 The installer supports Debian/Ubuntu-family Linux, including Linux Mint. Run as the user who should own the service—not as root:

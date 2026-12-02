@@ -184,6 +184,9 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                 _ => None,
             };
             if let Some((mime, bytes)) = asset { respond(req, 200, mime, bytes.to_vec()); continue; }
+            // Themes made with the standalone theme editor (read fresh so a refresh picks up changes).
+            if path == "/custom-themes.css" { respond(req, 200, "text/css; charset=utf-8", crate::themes::css().into_bytes()); continue; }
+            if path == "/custom-themes.json" { reply(req, 200, crate::themes::list_json()); continue; }
             let value = match path {
                 "/api/state" => {
                     let channels: Vec<_> = app.channels.iter().map(|ch| {

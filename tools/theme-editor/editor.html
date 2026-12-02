@@ -42,10 +42,10 @@ details.g{border-top:1px solid #2b3137;padding:4px 0}details.g summary{cursor:po
 .stage.edit iframe{cursor:crosshair}
 @media(max-width:800px){body{grid-template-columns:1fr;height:auto}main{height:90vh}}
 </style>
-<header><h1>Farscape theme &amp; layout editor <small>— separate from the companion; previews the real UI against sample data</small></h1>
+<header><h1>Farscape theme &amp; layout editor <small>— previews the real Farscape UI with sample data; nothing is sent to a radio</small></h1>
 <span class="seg" title="Edit: click elements to select, drag to move. Use app: interact normally (open Settings, switch views, play)"><button id="modeEdit" aria-pressed="true">Edit</button><button id="modeUse" aria-pressed="false">Use app</button></span>
 <span class="seg" title="What dragging a selected element does"><button id="dragMove" aria-pressed="true">Drag: move</button><button id="dragOrder" aria-pressed="false">Drag: reorder</button></span>
-<button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="save" class="primary">Save</button><button id="apply" title="Write saved themes into web/index.html and web/app.js">Apply to companion</button></header>
+<button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="save" class="primary">Save</button><button id="export" title="Download your themes as a file to share or back up">Export…</button><button id="import" title="Load themes from an exported file">Import…</button><input id="importFile" type="file" accept=".json,application/json" hidden></header>
 <aside>
  <div class="tabs"><button id="tabTheme" aria-pressed="true">Theme</button><button id="tabEl" aria-pressed="false">Element</button></div>
  <div id="paneEl" hidden>
@@ -78,6 +78,7 @@ details.g{border-top:1px solid #2b3137;padding:4px 0}details.g summary{cursor:po
  </div>
  <p class="note" id="readonly" hidden>Built-in themes are read-only here. Use <b>Duplicate</b> to make an editable copy with the same colours.</p>
  </div>
+ <p class="note">Themes are stored in <code id="where"></code>, which Farscape reads — no rebuild needed.</p>
  <p class="note">Mobile layout (≤580px) keeps its own touch-sized controls; header width, sidebar and toolbar size apply on wider screens.</p>
 </aside>
 <main>
@@ -90,7 +91,7 @@ details.g{border-top:1px solid #2b3137;padding:4px 0}details.g summary{cursor:po
 </main>
 <div id="hl" class="ov"></div><div id="selbox" class="ov"><b id="sellabel"></b></div><div id="ins" class="ov"></div>
 <script type="module">
-import {ICONS,normalizeIcon,OVERRIDE_GROUPS,sanitizeValue,sanitizeSelector,COLOR_FIELDS,LAYOUT_FIELDS,SHADOWS,FONTS,LAYOUT_PRESETS,normalizeTheme,themeCss} from '/lib.mjs';
+import {parseBuiltIns,ICONS,normalizeIcon,OVERRIDE_GROUPS,sanitizeValue,sanitizeSelector,COLOR_FIELDS,LAYOUT_FIELDS,SHADOWS,FONTS,LAYOUT_PRESETS,normalizeTheme,themeCss} from '/lib.mjs';
 const $=id=>document.getElementById(id),frame=$('preview');
 let builtIns=[],themes=[],saved='',current=null; // current: id of a custom theme, or 'builtin:<id>'
 const json=(url,method,body)=>fetch(url,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);return d});
@@ -139,8 +140,12 @@ function add(base,label){
 $('new').onclick=()=>add(null,'My theme');
 $('dup').onclick=()=>{const t=custom()??builtIns.find(b=>'builtin:'+b.id===current);if(t)add(t,t.label+' copy')};
 $('del').onclick=()=>{const t=custom();if(!t||!confirm(`Delete “${t.label}”?`))return;themes=themes.filter(x=>x!==t);current=themes[0]?.id??('builtin:'+builtIns[0].id);renderAll();changed()};
-$('save').onclick=async()=>{try{themes=(await json('/_/themes','PUT',{themes})).themes;saved=JSON.stringify(themes);if(!custom())current=themes[0]?.id??current;renderAll();$('save').disabled=true;say('Saved to custom-themes.json')}catch(e){say(e.message,1)}};
-$('apply').onclick=async()=>{if(!confirm('Write the saved themes into web/index.html and web/app.js? Review and commit the diff afterwards.'))return;try{themes=(await json('/_/apply','POST',{themes})).themes;saved=JSON.stringify(themes);renderAll();$('save').disabled=true;say(`Applied ${themes.length} theme(s) to the companion — rebuild/restart to see them there`)}catch(e){say(e.message,1)}};
+$('save').onclick=async()=>{try{const r=await json('/_/themes','PUT',{themes:themes.map(t=>({id:t.id,label:t.label,scheme:t.scheme,css:themeCss(t),model:t}))});themes=r.themes.map(t=>t.model);saved=JSON.stringify(themes);if(!custom())current=themes[0]?.id??current;renderAll();$('save').disabled=true;say('Saved. In Farscape, refresh the page and pick it under Settings → Display.')}catch(e){say(e.message,1)}};
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({themes:themes.map(t=>({id:t.id,label:t.label,scheme:t.scheme,css:themeCss(t),model:t}))},null,2)],{type:'application/json'}));a.download='farscape-themes.json';a.click();URL.revokeObjectURL(a.href)};
+$('import').onclick=()=>$('importFile').click();
+$('importFile').onchange=async()=>{const f=$('importFile').files[0];$('importFile').value='';if(!f)return;try{const list=JSON.parse(await f.text()).themes;if(!Array.isArray(list))throw Error('No themes found in that file');
+ let n=0;for(const raw of list.slice(0,64)){const t=normalizeTheme(raw);let id=t.id,k=2;while(themes.some(x=>x.id===id))id=`${t.id}-${k++}`;t.id=id;themes.push(t);n++}
+ current=themes.at(-1)?.id??current;renderAll();changed();say(`Imported ${n} theme(s) — click Save to keep them`)}catch(e){say('Import failed: '+e.message,1)}};
 $('reload').onclick=()=>frame.contentWindow.location.reload();
 for(const b of document.querySelectorAll('[data-w]'))b.onclick=()=>{frame.style.width=b.dataset.w};
 $('preset').innerHTML+=Object.keys(LAYOUT_PRESETS).map(k=>`<option value="${k}">${k[0].toUpperCase()+k.slice(1)}</option>`).join('');
@@ -306,7 +311,7 @@ function place(div,el,label){
 function undo(){if(hist.length<2){say('Nothing to undo');return}hist.pop();themes=JSON.parse(hist[hist.length-1]);if(!themes.some(t=>t.id===current)&&!current?.startsWith('builtin:'))current=themes[0]?.id;renderAll();renderInspector();$('save').disabled=!dirty();say('Undone')}
 $('undo').onclick=undo;
 
-const data=await json('/_/themes');builtIns=data.builtIns;themes=data.themes;saved=JSON.stringify(themes);
+const data=await json('/_/themes');builtIns=parseBuiltIns(await (await fetch('/preview/')).text());themes=data.themes.map(t=>normalizeTheme(t.model??t));saved=JSON.stringify(themes);$('where').textContent=data.path;
 $('from').innerHTML=builtIns.map(b=>`<option value="${b.id}">${b.label}</option>`).join('');
 current=themes[0]?.id??('builtin:'+builtIns[0].id);$('save').disabled=true;hist=[JSON.stringify(themes)];renderAll();attach();setInterval(()=>{attach();paint()},700);
 </script>
