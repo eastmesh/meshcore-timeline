@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
-test('toolbar begins with new chat, day and show all',()=>{
+test('toolbar begins with new chat and show all',()=>{
  const controls=html.match(/<div class="tools" id="controls">([\s\S]*?)<\/div><\/div><p id="timelineNotice"/)?.[1]||'';
- assert.match(controls,/^<button[^>]*id="timelineNewChat"[\s\S]*?data-op="day"[\s\S]*?id="showAll"[\s\S]*?data-op="earlier"/);
+ assert.match(controls,/^<button[^>]*id="timelineNewChat"[\s\S]*?id="showAll"[\s\S]*?data-op="earlier"/);
+ assert.doesNotMatch(controls,/data-op="day"/);
  assert.doesNotMatch(controls,/<label for="playbackSpeed">Speed<\/label>/);
  assert.match(controls,/<select id="playbackSpeed"[^>]*title="Playback speed/);
  assert.doesNotMatch(controls,/id="playheadTimeLabel"/);

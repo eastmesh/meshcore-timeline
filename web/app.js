@@ -52,6 +52,7 @@ let data = [
   [0,295,'Lee','Copy, receiving you clearly.'], [2,325,'Jo','Heading back to base.'],
   [1,470,'Lee','Heading up from the trailhead.'], [1,475,'Maya','I can see the southern track from here.'], [1,479,'Sam','Thanks, I’ll take the northern route.']
 ];
+const MIN_TIME_SPAN=60, MAX_TIME_SPAN=86400;
 let mode = 'timeline', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1, liveMarkerFraction = .5;
 let cueTime=null, cueMessageKey=null, playheadTime=null, playbackRunning=false, playbackQueue=[], playbackIndex=-1, playbackTimer=0;
 let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0;
@@ -88,8 +89,12 @@ function zoomLabel(seconds) {
   return `${Math.round(seconds)}s`;
 }
 function updateZoomLevel() {
-  $('zoomLevel').textContent=zoomLabel(span);
-  $('zoomLevel').title=`Visible time range: ${zoomLabel(span)}`;
+  const output=$('zoomLevel'),slider=$('zoomSlider');
+  if(!output || !slider) return;
+  output.textContent=zoomLabel(span);
+  output.title=`Visible time range: ${zoomLabel(span)}`;
+  slider.value=String(Math.round(1000*(1-Math.log(span/MIN_TIME_SPAN)/Math.log(MAX_TIME_SPAN/MIN_TIME_SPAN))));
+  slider.setAttribute('aria-valuetext',zoomLabel(span));
 }
 let activeChannel = 0;
 const contacts = new Map();
@@ -313,7 +318,7 @@ function setLiveTrack(enabled) {
 function zoom(next, fraction = .5, anchorOverride = null) {
   followLive=false;
   syncTrackingControls();
-  next = Math.max(20, Math.min(86400*7, next));
+  next = Math.max(MIN_TIME_SPAN, Math.min(MAX_TIME_SPAN, next));
   const anchorTime=Number.isFinite(anchorOverride)?anchorOverride:playheadTime;
   if(Number.isFinite(anchorTime)) {
     const position=(anchorTime-start)/span;
@@ -452,7 +457,7 @@ function inspect(group, message) {
   setFollow(false);
   selectTrack(group[0][0],false);
   const first = group[0][1], last = group.at(-1)[1];
-  const target = message ? 90 : Math.max(30, (last - first) * 1.4);
+  const target = Math.max(MIN_TIME_SPAN, Math.min(MAX_TIME_SPAN, message ? 90 : (last - first) * 1.4));
   if (span > target) span=target;
   if(message) start=message[1]-span/2;
   else start=(first+last)/2-span/2;
@@ -477,6 +482,44 @@ function trackMatchesSearch(track,query) {
   if(!query) return true;
   return String(track.name || '').toLowerCase().includes(query) || data.some(message=>message[0]===track.id && String(message[3] ?? '').toLowerCase().includes(query));
 }
+function rulerTickStep(width) {
+  const desired=Math.max(5,Math.min(12,Math.floor(width/110)));
+  const raw=span/desired;
+  return [1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400].find(n=>n>=raw);
+}
+function renderRulerTicks(lane) {
+  const step=rulerTickStep(lane.clientWidth),base=Math.floor(start/step)*step;
+  lane.dataset.tickBase=String(base);lane.dataset.tickStep=String(step);lane.dataset.tickSpan=String(span);lane.dataset.tickTimeFormat=timeFormat;
+  const nodes=[];
+  for(let t=base;t<=start+span+step;t+=step) {
+    for(let part=0;part<4;part++) {
+      const tickTime=t+part*step/4;
+      const tick=element(part?'span':'time',part?'':tickLabel(tickTime),'tick '+(part?'ruler-minor':'ruler-major'));
+      tick.dataset.tickTime=String(tickTime);
+      if(part) tick.setAttribute('aria-hidden','true');
+      nodes.push(tick);
+    }
+  }
+  if(liveTrack){const now=element('time','NOW','tick now-marker');now.setAttribute('aria-label','Live edge now');nodes.push(now);}
+  lane.replaceChildren(...nodes);
+  positionRulerTicks(lane);
+}
+function syncRulerTicks(lane) {
+  const step=rulerTickStep(lane.clientWidth),base=Math.floor(start/step)*step;
+  if(Number(lane.dataset.tickBase)!==base || Number(lane.dataset.tickStep)!==step || Number(lane.dataset.tickSpan)!==span || lane.dataset.tickTimeFormat!==timeFormat || !!lane.querySelector('.now-marker')!==liveTrack) renderRulerTicks(lane);
+  else positionRulerTicks(lane);
+}
+function positionRulerTicks(lane) {
+  for(const tick of lane.querySelectorAll('[data-tick-time]')) {
+    const tickTime=Number(tick.dataset.tickTime),fraction=(tickTime-start)/span;
+    tick.style.left=`${fraction*100}%`;
+    tick.classList.toggle('edge-right',fraction>.9);
+    tick.hidden=fraction<0 || fraction>1;
+    const isMajor=tick.classList.contains('ruler-major');
+    tick.style.visibility=isMajor && (fraction>.9 || (liveTrack && Math.abs(fraction-liveMarkerFraction)<.055))?'hidden':'';
+  }
+  const now=lane.querySelector('.now-marker');if(now) now.style.left=`${liveMarkerFraction*100}%`;
+}
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
   board.classList.toggle('compact-tracks', trackHeightScale === .5 && !focusedTrackKey);
@@ -486,7 +529,10 @@ function timeline() {
   if(liveTrack) start=Date.now()/1000-span*liveMarkerFraction;
   else if(followLive){const newest=newestTime(channel());if(Number.isFinite(newest))start=newest-span*.82;}
   const followTargets=[];
-  board.replaceChildren();
+  const existingRuler=board.querySelector(':scope > .row:first-child');
+  if(existingRuler?.querySelector('#zoomSlider')) {
+    for(const child of [...board.children]) if(child!==existingRuler) child.remove();
+  } else board.replaceChildren();
   function row(label, i, kind) {
     const r=element('div','','row'),lane=element('div','','lane'),header=element('div','','track-header');
     const title=element(i===undefined?'div':'button',label,'name');
@@ -534,24 +580,34 @@ function timeline() {
     } else r.append(title,lane);
     board.append(r);return lane;
   }
-  const ruler = row('');
-  ruler.title='Click to set playback position';
-  for(let i=0;i<=5;i++) {
-    const time=start+i*span/5;
-    const tick=element('time',tickLabel(time,liveTrack && i===5),'tick');
-    tick.dataset.timelineKey=`tick:${i}`;tick.dataset.tickIndex=String(i);tick.classList.toggle('now-marker',liveTrack && i===Math.round(liveMarkerFraction*5));
-    const target=`${i*20}%`,prev=oldPositions.get(tick.dataset.timelineKey);
-    if(animateFollow && prev!==undefined){tick.style.left=`${prev}px`;followTargets.push([tick,target]);}else tick.style.left=target;
-    ruler.append(tick);
+  const ruler = existingRuler?.querySelector('#zoomSlider') ? existingRuler.querySelector('.lane') : row('');
+  if(!existingRuler?.querySelector('#zoomSlider')) {
+    const cell=ruler.previousElementSibling;
+    cell.classList.add('ruler-zoom');
+    const slider=document.createElement('input');
+    slider.type='range';slider.id='zoomSlider';slider.min='0';slider.max='1000';slider.step='1';
+    slider.setAttribute('aria-label','Timeline time range');slider.title='Adjust timeline time range (1 minute to 24 hours)';
+    slider.addEventListener('input',()=>{
+      const value=Number(slider.value)/1000;
+      if(liveTrack){liveTrack=false;liveLastSecond=-1;}
+      zoom(MIN_TIME_SPAN*Math.pow(MAX_TIME_SPAN/MIN_TIME_SPAN,1-value));
+      timeline();
+    });
+    const output=element('output','','zoom-level');output.id='zoomLevel';output.setAttribute('aria-label','Visible time range');
+    cell.append(slider,output);
   }
+  ruler.title='Click to set playback position';
+  ruler.classList.toggle('live-ruler',liveTrack);
+  ruler.classList.toggle('playback-ruler',playbackRunning && playbackSpeed!=='jump');
+  syncRulerTicks(ruler);
   const query = $('trackSearch').value.trim().toLowerCase();
   const allTracks=[...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]),...contacts.values()];
   const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id));
   trackOrder=[...trackOrder,...allTrackKeys.filter(key=>!trackOrder.includes(key))];
   const matching=allTracks.filter(t=>trackMatchesSearch(t,query));
-  const tracks=matching.filter(t=>(data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id))) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
+  const tracks=matching.filter(t=>(t.kind === 'channel' || data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id))) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
   if(!tracks.length) {
-    const hasContent=matching.some(t=>data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id)));
+    const hasContent=matching.some(t=>t.kind === 'channel' || data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id)));
     const reason=query && !matching.length?'No tracks or loaded messages match your search.':focusedTrackKey && hasContent?'Matching tracks are outside the focused track.':hasContent?'Matching tracks are hidden. Use Show all to reveal them.':'No tracks have messages yet.';
     board.append(element('p',reason,'muted'));
   }
@@ -640,11 +696,14 @@ function scheduleLiveFrame() {
   if(liveTrack && mode==='timeline' && !liveFrame) liveFrame=requestAnimationFrame(updateLiveFrame);
 }
 function updateLiveFrame() {
+  if(liveFrame) cancelAnimationFrame(liveFrame);
   liveFrame=0;
   if(!liveTrack || mode!=='timeline') return;
   const now=Date.now()/1000;
   start=now-span*liveMarkerFraction;
   const board=$('board');
+  const ruler=board.querySelector('.row:first-child .lane');
+  if(ruler) syncRulerTicks(ruler);
   for(const lane of board.querySelectorAll('.lane')) {
     const width=lane.clientWidth;
     lane.style.setProperty('--live-marker-right',`${Math.max(0,(1-liveMarkerFraction)*width)}px`);
@@ -664,11 +723,6 @@ function updateLiveFrame() {
   if(second!==liveLastSecond) {
     liveLastSecond=second;
     if(clockLayout!=='milliseconds') updateTimeReadout(now);
-    for(const tick of board.querySelectorAll('.tick[data-tick-index]')) {
-      const i=Number(tick.dataset.tickIndex);
-      tick.textContent=tickLabel(start+i*span/5,i===Math.round(liveMarkerFraction*5));
-      tick.classList.toggle('now-marker',i===Math.round(liveMarkerFraction*5));
-    }
   }
   board.scrollLeft=board.scrollWidth;
   liveFrame=requestAnimationFrame(updateLiveFrame);
@@ -735,11 +789,8 @@ $('controls').onclick = e => {
   const button=e.target.closest('button[data-op]');
   if(!button) return;
   const op=button.dataset.op;
-  if (op === 'in') zoom(span/1.5);
-  if (op === 'out') zoom(span*1.5);
   if (op === 'earlier') {setFollow(false);start -= span/4;}
   if (op === 'later') {setFollow(false);start += span/4;}
-  if (op === 'day') zoom(86400);
   if (op === 'reset') {
     const time=data.reduce((t,m)=>m[0]===channel()?Math.max(t,m[1]):t,-Infinity);
     $('timelineNotice').hidden=Number.isFinite(time);
@@ -860,7 +911,10 @@ function endDrag(e) {
 }
 for (const type of ['pointerup','pointercancel','lostpointercapture']) board.addEventListener(type,endDrag);
 $('exitTrackFocus').onclick=()=>{if(focusedTrackKey) toggleTrackFocus(focusedTrackKey);};
-window.addEventListener('resize',()=>{if(focusedTrackKey) timeline();});
+window.addEventListener('resize',()=>{
+  if(focusedTrackKey) timeline();
+  else if(mode==='timeline') {const ruler=$('board').querySelector('.row:first-child .lane');if(ruler) renderRulerTicks(ruler);}
+});
 $('reply').onclick = () => {
   if (!selected) return;
   const [i,,author] = selected, mention = `@[${author}] `;
@@ -894,8 +948,8 @@ document.addEventListener('keydown',e=>{
   else if(key==='end') { e.preventDefault(); $('controls').querySelector('[data-op="reset"]')?.click(); }
   else if(key==='t') { e.preventDefault(); setLiveTrack(!liveTrack); }
   else if(key==='f') { e.preventDefault(); setFollow(!followLive); }
-  else if(key==='+' || key==='=') { e.preventDefault(); zoom(span/1.5); }
-  else if(key==='-' || key==='_') { e.preventDefault(); zoom(span*1.5); }
+  else if(key==='+' || key==='=') { e.preventDefault(); if(liveTrack){liveTrack=false;liveLastSecond=-1;} zoom(span/1.5); timeline(); }
+  else if(key==='-' || key==='_') { e.preventDefault(); if(liveTrack){liveTrack=false;liveLastSecond=-1;} zoom(span*1.5); timeline(); }
 });
 view('timeline');
 

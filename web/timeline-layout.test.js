@@ -12,7 +12,7 @@ test('moves the playhead time box into the existing cue toolbar slot', () => {
   assert.match(controls, /id="playheadTimeDisplay"[\s\S]*?id="playToggle"/, 'time box is immediately before the play button');
   assert.ok(!controls.includes('id="cueLabel"'));
   assert.doesNotMatch(controls, /LOCAL TIME/i);
-  assert.match(source, /const ruler = row\(''\)/);
+  assert.match(source, /const ruler = .*row\(''\)/);
   assert.doesNotMatch(source, /row\('Local time'\)/);
 });
 
@@ -39,7 +39,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /liveMarkerFraction = \.5/);
   assert.match(source, /start=now-span\*liveMarkerFraction/);
   assert.match(source, /liveMarkerFraction=Math\.max/);
-  assert.match(source, /tick\.classList\.toggle\('now-marker',i===Math\.round\(liveMarkerFraction\*5\)\)/);
+  assert.match(source, /now\.style\.left=`\$\{liveMarkerFraction\*100\}%`/);
   assert.match(html, /\.timeline-toolbar\{position:sticky;top:0;z-index:30/);
   assert.match(source, /function keyboardTargetIsTextEntry/);
   assert.match(source, /keyboardTargetIsTextEntry\(e\.target\)/);
@@ -64,11 +64,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /if\(liveTrack && hadTimeline && previous===undefined\) b\.classList\.add\('live-enter'\)/);
   assert.match(html, /\.live-enter\{animation:timeline-message-fade-in \.5s/);
   assert.match(html, /\.tick:last-child\{transform:translateX\(-100%\)\}/);
-  for(const op of ['in','out']) {
-    const button=html.match(new RegExp(`<button[^>]*data-op="${op}"[\\s\\S]*?</button>`))?.[0];
-    assert.ok(button,`zoom ${op} button exists`);
-    assert.match(button, /<circle cx="8" cy="9" r="5"\/>/);
-    assert.match(button, /M21 4v16/);
-  }
+  assert.match(source, /slider\.id='zoomSlider'/);
+  assert.doesNotMatch(html, /data-op="(?:in|out|day)"/);
   assert.match(html, /backdrop-filter:blur\(14px\)/);
 });
