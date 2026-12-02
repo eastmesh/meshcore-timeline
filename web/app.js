@@ -101,12 +101,25 @@ const contacts = new Map();
 const trackKind = id => contacts.get(id)?.kind || 'channel';
 const messageKey = m => `${trackKey(trackKind(m[0]),m[0])}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
 function visibleTrackKeys() { return new Set([...$('board').querySelectorAll('.row[data-track-key]')].map(row=>row.dataset.trackKey)); }
+function visibleTimeMidpoint() {
+  const board=$('board'),lane=board.querySelector('.row:first-child .lane');
+  if(!lane || !lane.clientWidth || !board.clientWidth) return start+span/2;
+  const view=board.getBoundingClientRect(),area=lane.getBoundingClientRect();
+  const header=lane.previousElementSibling?.getBoundingClientRect();
+  const left=Math.max(area.left,view.left+board.clientLeft,header?.right ?? -Infinity);
+  const right=Math.min(area.right,view.left+board.clientLeft+board.clientWidth);
+  if(right<=left) return start+span/2;
+  return start+span*((left+right)/2-area.left)/area.width;
+}
 function updateTimeReadout(now=Date.now()/1000) {
   const box=document.querySelector('.playhead-readout');
   box.classList.toggle('live',liveTrack);
-  $('playheadTimeDisplay').textContent=liveTrack?playheadClockText(now):Number.isFinite(playheadTime)?playheadClockText(playheadTime):'—';
-  $('playheadClock').title=`Clock: ${clockLayout}; click to change precision`;
-  $('playheadClock').setAttribute('aria-label',`Playhead clock, ${clockLayout}; activate to change precision`);
+  const isMidpoint=!liveTrack && !Number.isFinite(playheadTime);
+  const displayTime=liveTrack ? now : Number.isFinite(playheadTime) ? playheadTime : visibleTimeMidpoint();
+  $('playheadTimeDisplay').textContent=playheadClockText(displayTime);
+  const description=isMidpoint?'visible time-range midpoint; no playhead set':'playhead';
+  $('playheadClock').title=`${description}, ${clockLayout}; click to change precision`;
+  $('playheadClock').setAttribute('aria-label',`${description} clock, ${clockLayout}; activate to change precision`);
 }
 function updatePlaybackMarkers() {
   const board=$('board'),hasCue=Number.isFinite(cueTime),hasPlayhead=Number.isFinite(playheadTime);
@@ -810,6 +823,7 @@ $('heightIn').onclick=()=>setTrackHeight(trackHeightScale+.25);
 $('heightOut').onclick=()=>setTrackHeight(trackHeightScale-.25);
 $('heightReset').onclick=()=>setTrackHeight(1);
 const board = $('board');
+board.addEventListener('scroll',()=>{if(!liveTrack && !Number.isFinite(playheadTime)) updateTimeReadout();},{passive:true});
 function panTimelinePixels(deltaPixels,width) {
   if(!Number.isFinite(deltaPixels) || !Number.isFinite(width) || width<=0 || !deltaPixels) return;
   if(followLive || liveTrack) {followLive=false;liveTrack=false;liveLastSecond=-1;syncTrackingControls();}
@@ -920,6 +934,7 @@ $('exitTrackFocus').onclick=()=>{if(focusedTrackKey) toggleTrackFocus(focusedTra
 window.addEventListener('resize',()=>{
   if(focusedTrackKey) timeline();
   else if(mode==='timeline') {const ruler=$('board').querySelector('.row:first-child .lane');if(ruler) renderRulerTicks(ruler);}
+  if(!liveTrack && !Number.isFinite(playheadTime)) updateTimeReadout();
 });
 $('reply').onclick = () => {
   if (!selected) return;
