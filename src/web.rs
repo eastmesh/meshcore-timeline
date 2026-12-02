@@ -3,13 +3,42 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, io::Read, net::SocketAddr, sync::Arc, time::Duration};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
+fn message_time(m: &crate::app::Message) -> u64 { if m.ts == 0 { m.recv } else { u64::from(m.ts) } }
+
 fn web_message(id: usize, m: &crate::app::Message) -> Value {
-    let timestamp = if m.ts == 0 { m.recv } else { u64::from(m.ts) };
+    let timestamp = message_time(m);
     json!([id,timestamp,if m.out {"You"} else {&m.author},m.text,m.id,format!("{:?}",m.status),m.snr,m.out])
 }
 
 fn contact_kind(kind: u8) -> Option<&'static str> {
     match kind { crate::proto::ADV_CHAT => Some("dm"), crate::proto::ADV_ROOM => Some("room"), _ => None }
+}
+
+/// Everything the read-only e-reader page shows, using the same conversation ids as the main page.
+fn kindle_page(app: &App, ids: &mut HashMap<ChatKey, usize>, query: &str) -> String {
+    use crate::app::Status;
+    use crate::kindle::{Entry, Kind, Snapshot, Track};
+    let mut conversations: Vec<(ChatKey, Kind)> = app.channels.iter().map(|c| (ChatKey::Channel(c.secret), Kind::Channel)).collect();
+    conversations.extend(app.contacts.iter().filter_map(|c| {
+        let kind = match contact_kind(c.kind)? { "room" => Kind::Room, _ => Kind::Dm };
+        Some((ChatKey::Contact(c.pubkey), kind))
+    }));
+    let mut snap = Snapshot { connection: match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"}, tracks: Vec::new(), entries: Vec::new() };
+    for (key, kind) in conversations {
+        let next = ids.len(); let id = *ids.entry(key).or_insert(next);
+        snap.tracks.push(Track { id, name: app.chat_title(&key), kind });
+        for m in app.chats.get(&key).into_iter().flat_map(|c| &c.msgs) {
+            let status = (kind == Kind::Dm && m.out).then_some(match m.status {
+                Status::Pending => "Sending…",
+                Status::Sent => "Sent · awaiting acknowledgment",
+                Status::Delivered(_) => "Delivered",
+                Status::Failed => "Failed",
+                Status::Received => "",
+            }).filter(|s| !s.is_empty());
+            snap.entries.push(Entry { track: id, time: message_time(m), id: m.id, author: &m.author, text: &m.text, out: m.out, status });
+        }
+    }
+    crate::kindle::render(&snap, query, crate::util::now())
 }
 
 fn confirmed(v: &Value, expected: &str) -> bool { v["confirm"].as_str() == Some(expected) }
@@ -185,6 +214,10 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
             };
             if let Some((mime, bytes)) = asset { respond(req, 200, mime, bytes.to_vec()); continue; }
             // Themes made with the standalone theme editor (read fresh so a refresh picks up changes).
+            if path == "/kindle" {
+                let query = req.url().split_once('?').map_or("", |(_, q)| q).to_string();
+                respond(req, 200, "text/html; charset=utf-8", kindle_page(&app, &mut ids, &query).into_bytes()); continue;
+            }
             if path == "/custom-themes.css" { respond(req, 200, "text/css; charset=utf-8", crate::themes::css().into_bytes()); continue; }
             if path == "/custom-themes.json" { reply(req, 200, crate::themes::list_json()); continue; }
             let value = match path {

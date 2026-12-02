@@ -1,6 +1,7 @@
 //! EastMesh MeshCore web client and companion-radio service.
 
 mod app;
+mod kindle;
 mod link;
 mod proto;
 mod store;
