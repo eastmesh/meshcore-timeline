@@ -71,7 +71,7 @@ let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0, playbackRulerF
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
-const appearanceThemes=['modern','original','logic','mixer','studio80','capsule','block','leaf','wire','ticket'];
+const appearanceThemes=['modern','original','logic','logic-vivid','mixer','studio80','capsule','block','leaf','wire','ticket'];
 const colorSchemes=['standard-dark','standard-light','aurora-dark','aurora-light','field-dark','field-light','amber-dark','amber-light','ember-dark','ember-light','tidepool-dark','tidepool-light','topo-dark','topo-light','paper-dark','paper-light','blueprint-dark','blueprint-light','contrast-dark','contrast-light'];
 function legacyAppearance(choice) {
   const paired={

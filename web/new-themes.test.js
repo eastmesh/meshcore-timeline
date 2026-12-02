@@ -97,3 +97,18 @@ test('prefers-contrast selects the high-contrast scheme only when nothing was ch
   assert.equal(run({stored:{themeChoice:'aurora'}}).colorScheme,'aurora-dark');
   assert.doesNotThrow(()=>runInNewContext(source,{}),'works without matchMedia or storage');
 });
+test('Logic · Vivid inherits every Logic rule and adds saturated message colours',()=>{
+  assert.match(html,/<option value="logic-vivid">Logic · Vivid/);
+  const {storedAppearance}=runInNewContext(app.slice(app.indexOf('const appearanceThemes='),app.indexOf('function applyAppearance'))+'\n({storedAppearance})',{});
+  for(const scheme of ['standard-dark','standard-light','amber-dark',...NEW_SCHEMES]) assert.deepEqual({...storedAppearance('logic-vivid',scheme,null)},{theme:'logic-vivid',scheme});
+  const logicRules=[...html.matchAll(/data-theme="logic"\]/g)].length,vividRules=[...html.matchAll(/data-theme="logic-vivid"\]/g)].length;
+  assert.ok(vividRules>=logicRules,`every Logic selector needs a vivid twin (${vividRules} < ${logicRules})`);
+  assert.match(html,/html\[data-theme="logic-vivid"\]\{--style-icon-weight:1\.55;/);
+  assert.match(html,/html\[data-theme="logic-vivid"\] #controls \.control-group/);
+  const vivid=html.slice(html.indexOf('/* ---- Logic · Vivid'));
+  assert.match(vivid,/:not\(\.dm-failed\)\{background:color-mix\(in srgb,var\(--bubble-color,var\(--track\)\) 62%,#000\)/,'fallback bubbles for browsers without relative colour');
+  assert.match(vivid,/@supports \(color:oklch\(from red l c h\)\)\{[^]*oklch\(from var\(--bubble-color,var\(--track\)\) \.44 max\(c,\.2\) h\)/,'high-chroma bubbles');
+  assert.match(vivid,/body \.chatlog article\.outgoing\{background:var\(--vivid-out\)/);
+  assert.match(vivid,/\[data-color-scheme\$="-light"\] [^{]*:not\(\.dm-failed\)\{background:oklch\(from/,'light schemes get light vivid bubbles with dark text');
+  assert.doesNotMatch(vivid,/[{;]min-(?:height|width):/);
+});

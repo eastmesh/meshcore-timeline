@@ -41,7 +41,7 @@ test('hostile labels and colour values never reach the CSS', () => {
 
 test('built-in styles and colour schemes parse with real palette values', () => {
   const { schemes, styles } = parseBuiltIns(html);
-  assert.deepEqual(styles.map(s => s.id), ['modern', 'original', 'logic', 'mixer', 'studio80', 'capsule', 'block', 'leaf', 'wire', 'ticket']);
+  assert.deepEqual(styles.map(s => s.id), ['modern', 'original', 'logic', 'logic-vivid', 'mixer', 'studio80', 'capsule', 'block', 'leaf', 'wire', 'ticket']);
   assert.ok(schemes.length >= 20);
   const ember = schemes.find(t => t.id === 'ember-dark');
   assert.equal(ember.colors.accent, '#ff8a3d');

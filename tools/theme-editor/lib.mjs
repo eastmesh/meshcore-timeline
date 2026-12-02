@@ -296,6 +296,7 @@ export const BUILTIN_STYLE_LAYOUTS = {
   modern: { buttonRadius: 9, bubbleRadius: 11, buttonShadow: 'soft' },
   original: { buttonRadius: 4, bubbleRadius: 8, buttonShadow: 'flat' },
   logic: { buttonRadius: 3, bubbleRadius: 8, buttonShadow: 'raised' },
+  'logic-vivid': { buttonRadius: 3, bubbleRadius: 8, buttonShadow: 'raised' },
   mixer: { buttonRadius: 5, bubbleRadius: 8, buttonShadow: 'raised' },
   studio80: { buttonRadius: 3, bubbleRadius: 6, buttonShadow: 'raised' },
   capsule: { buttonRadius: 16, bubbleRadius: 18, buttonShadow: 'soft' },
