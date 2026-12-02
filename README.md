@@ -33,6 +33,14 @@ These screenshots show sample traffic, not messages from a live radio.
 - Click a track name to choose its color. Drag its handle to reorder it, or use Alt+Up/Down while the handle is focused. Use its eye to hide or unhide it; **Show all** temporarily reveals hidden tracks without clearing their saved choices. Track display preferences are local to the browser.
 - **Follow latest** follows the selected conversation's newest message; **Live edge** tracks the current time. The top-right readout turns red and displays current local time while Live edge is active.
 
+## Themes
+
+Settings → Display has two independent menus. **Theme style** is shape and texture; **Color scheme** is the palette. Any style works with any scheme.
+
+- **Styles:** Modern rounded, Original compact, Logic-inspired, Old-school mixer, ’80s Studio Mixer, plus **Capsule** (pill buttons and speech-bubble messages), **Block** (square, thick borders, hard offset shadows), **Leaf** (asymmetric organic corners), **Wire** (borderless, underline-only controls) and **Ticket** (dashed edges, monospace).
+- **Schemes** (each in dark and light): Standard, Aurora, Field Notes, Amber Radio, **Ember Black**, **Tidepool**, **Topo** (contour-line lanes), **Paper Terminal** (ruled lanes), **Blueprint** (graph-paper lanes) and **High Contrast**.
+- **High Contrast** is flat with 2px borders and AAA text contrast. It keeps outlines visible even if "Show … outlines" is off, and is chosen automatically on first run when the system asks for more contrast (`prefers-contrast: more`).
+
 ## Custom themes
 
 The separate **Farscape theme editor** (a standalone program in the release downloads; see [tools/theme-editor](tools/theme-editor/README.md)) lets you make your own colour schemes and theme styles in a WYSIWYG editor: colours, borders, layout, icons, and drag-to-move elements. They appear under Settings → Display, in the Color scheme and Theme style menus.

@@ -298,6 +298,11 @@ export const BUILTIN_STYLE_LAYOUTS = {
   logic: { buttonRadius: 3, bubbleRadius: 8, buttonShadow: 'raised' },
   mixer: { buttonRadius: 5, bubbleRadius: 8, buttonShadow: 'raised' },
   studio80: { buttonRadius: 3, bubbleRadius: 6, buttonShadow: 'raised' },
+  capsule: { buttonRadius: 16, bubbleRadius: 18, buttonShadow: 'soft' },
+  block: { buttonRadius: 0, bubbleRadius: 0, buttonShadow: 'raised' },
+  leaf: { buttonRadius: 14, bubbleRadius: 20, buttonShadow: 'soft' },
+  wire: { buttonRadius: 0, bubbleRadius: 2, buttonShadow: 'flat' },
+  ticket: { buttonRadius: 3, bubbleRadius: 3, buttonShadow: 'flat' },
 };
 
 /** Read the built-in styles and colour schemes (with palettes) from Farscape's index.html. */
