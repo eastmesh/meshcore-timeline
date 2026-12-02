@@ -93,6 +93,8 @@ function storedAppearance(savedTheme,savedScheme,legacyChoice) {
   return {theme:appearanceThemes.includes(savedTheme)||customAppearance(savedTheme)?savedTheme:legacy.theme,scheme:colorSchemes.includes(savedScheme)||customAppearance(savedScheme)?savedScheme:legacy.scheme};
 }
 let themeStyle='modern', colorScheme='standard-dark';
+let showBottomComposer=true;
+try { showBottomComposer=localStorage.getItem('showBottomComposer')!=='off'; } catch {}
 try {
   const saved=storedAppearance(localStorage.getItem('themeStyle'),localStorage.getItem('colorScheme'),localStorage.getItem('themeChoice'));
   themeStyle=saved.theme;colorScheme=saved.scheme;
@@ -822,7 +824,18 @@ function timeline() {
         followTargets.push([b,`${(m[1]-start)/span*100}%`]);
       }
       b.title=m[3];b.setAttribute('aria-current',String(m===selected));
+      let longPressTimer=0;
+      b.addEventListener('pointerdown',e=>{
+        if(e.button!==0 && e.pointerType!=='touch') return;
+        b.longPressTriggered=false;
+        longPressTimer=window.setTimeout(()=>{longPressTimer=0;b.longPressTriggered=true;openMessageReader(m);},550);
+      });
+      const cancelLongPress=()=>{if(longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}};
+      b.addEventListener('pointerup',cancelLongPress);
+      b.addEventListener('pointercancel',cancelLongPress);
+      b.addEventListener('pointerleave',cancelLongPress);
       b.onclick=()=>{
+        if(b.longPressTriggered){b.longPressTriggered=false;return;}
         for(const clip of lane.querySelectorAll('.clip')) clip.style.zIndex=String(20+Number(clip.dataset.stack||0));
         b.style.zIndex='10000';
         openMessageReader(m);
@@ -935,6 +948,7 @@ function view(next) {
   }
   const composerHost=mode==='timeline' && $('reader').open && !$('readerComposer').hidden ? $('readerComposer') : $(mode === 'chat' ? 'chatComposer' : 'timelineComposer');
   moveComposerTo(composerHost);
+  $('timelineComposer').hidden=mode==='timeline' && !showBottomComposer;
   if(mode === 'chat') chat(); else { syncComposer(); timeline(); }
 }
 $('chatTab').onclick = () => view('chat');
@@ -1143,6 +1157,18 @@ $('reply').onclick = () => {
   updateReaderReplyDraft();
   if(!$('draft').disabled) $('draft').focus({preventScroll:true});
 };
+$('copyMessage').onclick = async () => {
+  if(!readerMessage) return;
+  const text=String(readerMessage[3] ?? '');
+  try {
+    if(navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else {
+      const area=document.createElement('textarea'); area.value=text; area.setAttribute('readonly',''); area.style.position='fixed'; area.style.opacity='0';
+      document.body.append(area); area.select(); if(!document.execCommand('copy')) throw Error('copy failed'); area.remove();
+    }
+    $('copyMessage').textContent='Copied'; setTimeout(()=>{if($('reader').open)$('copyMessage').textContent='Copy';},1200);
+  } catch { $('copyMessage').textContent='Copy unavailable'; }
+};
 $('readerPrevious').onclick=()=>navigateMessageReader(-1);
 $('readerNext').onclick=()=>navigateMessageReader(1);
 function closeReader(restoreFocus=true) {
@@ -1156,6 +1182,7 @@ function closeReader(restoreFocus=true) {
   reader.close();
   syncReaderViewport();
   moveComposerTo($('timelineComposer'));
+  $('timelineComposer').hidden=!showBottomComposer;
   $('readerComposer').hidden=true;
   $('reply').setAttribute('aria-expanded','false');
   readerMessage=null;readerAutoMention='';readerSwipe=null;
@@ -1315,6 +1342,8 @@ for(const [id,attribute] of [['messageOutlines','messageOutlines'],['messageEdge
 $('messageOutlines').onchange=()=>{const value=$('messageOutlines').checked?'on':'off';document.documentElement.dataset.messageOutlines=value;try{localStorage.setItem('messageOutlines',value);}catch{}};
 $('messageEdgeHighlights').onchange=()=>{const value=$('messageEdgeHighlights').checked?'on':'off';document.documentElement.dataset.messageEdgeHighlights=value;try{localStorage.setItem('messageEdgeHighlights',value);}catch{}};
 $('buttonOutlines').onchange=()=>{const value=$('buttonOutlines').checked?'on':'off';document.documentElement.dataset.buttonOutlines=value;try{localStorage.setItem('buttonOutlines',value);}catch{}};
+$('showBottomComposer').checked=showBottomComposer;
+$('showBottomComposer').onchange=()=>{showBottomComposer=$('showBottomComposer').checked;try{localStorage.setItem('showBottomComposer',showBottomComposer?'on':'off');}catch{};view(mode);};
 $('timeFormat').value=timeFormat;
 $('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; try{localStorage.setItem('timeFormat',timeFormat);}catch{} updateSystemClock(); if(mode==='chat') chat(); else timeline(); };
 $('transport').onchange=transport;

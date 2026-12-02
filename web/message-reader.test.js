@@ -11,9 +11,11 @@ function load(name,extra={}) {
 }
 test('message reader is a dialog with scoped navigation and a shared reply host',()=>{
  assert.match(html,/<dialog id="reader"/);
- for(const id of ['readerPrevious','readerNext','readerComposer','readerMessageArea','reply','close']) assert.match(html,new RegExp(`id="${id}"`));
+ for(const id of ['readerPrevious','readerNext','readerComposer','readerMessageArea','copyMessage','reply','close']) assert.match(html,new RegExp(`id="${id}"`));
  assert.match(app,/openMessageReader\(m\)/);
  assert.match(app,/moveComposerTo\(\$\('readerComposer'\)\)/);
+ assert.match(app,/longPressTimer/);
+ assert.match(app,/navigator\.clipboard/);
 });
 test('reader navigation stays in the selected channel and respects boundaries',()=>{
  const adjacent=load('readerAdjacentMessage');

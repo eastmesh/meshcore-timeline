@@ -54,6 +54,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(html, /id="timeFormat"/);
   assert.match(html, /id="themeStyle"/);
   assert.match(html, /id="colorScheme"/);
+  assert.match(html, /id="showBottomComposer"/);
   assert.match(html, /value="modern"/);
   assert.match(html, /value="standard-light"/);
   assert.match(source, /localStorage\.getItem\('themeChoice'\)/);
@@ -68,4 +69,5 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /slider\.id='zoomSlider'/);
   assert.doesNotMatch(html, /data-op="(?:in|out|day)"/);
   assert.match(html, /backdrop-filter:blur\(14px\)/);
+  assert.match(html, /dialog::backdrop\{background:transparent\}/);
 });
