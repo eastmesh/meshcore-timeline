@@ -229,9 +229,7 @@ function moveVisibleTrack(key,direction) {
 }
 function updateTrackHeightLabel() {
   const label=`${trackHeightLines} ${trackHeightLines===1?'line':'lines'}`;
-  $('trackHeightLevel').textContent=label;
-  $('trackHeightLevel').title=`Track height ${label}; time scale unchanged`;
-  $('trackHeightLevel').setAttribute('aria-label',`Track height: ${label}`);
+  $('trackHeightSlider').title=`Track height ${label}; time scale unchanged`;
   $('trackHeightSlider').value=String(trackHeightLines);
   $('trackHeightSlider').setAttribute('aria-valuetext',label);
 }
