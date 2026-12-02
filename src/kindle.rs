@@ -224,7 +224,7 @@ pub fn render(snap: &Snapshot, query: &str, now: u64) -> String {
     h.push_str("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
     let _ = write!(h, "<title>{} · Timeline</title>", crate::APP_NAME);
     if q.auto && latest {
-        let _ = write!(h, "<meta http-equiv=\"refresh\" content=\"{AUTO_REFRESH_SECS}\">");
+        let _ = write!(h, "<meta http-equiv=\"refresh\" content=\"{AUTO_REFRESH_SECS}; url={}\">", link(track, None, true));
     }
     let _ = write!(h, "<style>{STYLE}</style></head><body>");
 
@@ -311,7 +311,7 @@ pub fn render(snap: &Snapshot, query: &str, now: u64) -> String {
     let _ = write!(
         h,
         "<footer>Read-only view. Auto-refresh: <a href=\"{}\">{}</a>. Send messages from the main page.</footer></body></html>",
-        link(track, None, !q.auto),
+        link(track, q.before.map(|c| ("before", c)).or_else(|| q.after.map(|c| ("after", c))), !q.auto),
         if q.auto { "on (every minute) · turn off" } else { "off · turn on" }
     );
     h
@@ -393,6 +393,20 @@ mod tests {
         assert!(refreshed.contains("http-equiv=\"refresh\""));
         assert_eq!(texts(&refreshed), (12..20).rev().map(|i| format!("m{i}")).collect::<Vec<_>>());
         assert!(!render(&many, "auto=1&before=1010.10", 2_000).contains("http-equiv"));
+    }
+
+    #[test]
+    fn auto_refresh_from_later_page_follows_the_latest_track() {
+        let s = snapshot((0..12).map(|i| entry(1, 1_000 + i, i, "message")).collect());
+        let html = render(&s, "track=1&after=1003.3&auto=1", 2_000);
+        assert!(html.contains("content=\"60; url=/kindle?track=1&amp;auto=1\""));
+    }
+
+    #[test]
+    fn toggling_auto_refresh_keeps_the_reading_position() {
+        let s = snapshot((0..12).map(|i| entry(1, 1_000 + i, i, "message")).collect());
+        let html = render(&s, "track=1&before=1004.4", 2_000);
+        assert!(html.contains("href=\"/kindle?track=1&amp;before=1004.4&amp;auto=1\">off · turn on"));
     }
 
     #[test]
