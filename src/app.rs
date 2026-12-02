@@ -303,10 +303,20 @@ impl App {
             self.note("Disconnected".into());
         }
         self.conn = Conn::Disconnected;
-        self.queue.clear();
-        self.inflight = None;
-        self.syncing = false;
+        self.abandon_commands();
         self.remotes.clear();
+    }
+
+    /// Drop queued and in-flight commands. Messages that never reached the radio
+    /// are marked failed rather than left "Sending…" forever.
+    fn abandon_commands(&mut self) {
+        let dropped: Vec<Expect> = self.queue.drain(..).map(|c| c.expect).chain(self.inflight.take().map(|(e, _)| e)).collect();
+        self.syncing = false;
+        for e in dropped {
+            if let Expect::Dm(key, id) | Expect::ChannelMsg(key, id) = e {
+                self.set_status(key, id, Status::Failed);
+            }
+        }
     }
 
     pub fn connected(&self) -> bool {
@@ -345,19 +355,14 @@ impl App {
         if !self.connected() {
             return;
         }
-        if let Some((e, t)) = &self.inflight {
+        if let Some((_, t)) = &self.inflight {
             if t.elapsed() < CMD_TIMEOUT {
                 return;
             }
-            let e = format!("{e:?}");
-            self.note(format!("No reply to command ({e}), continuing"));
-            if e == "Sync" {
-                self.syncing = false;
-            }
-            if let Some((Expect::Login(pk), _)) = self.inflight.take() {
-                let remote = self.remote(pk);
-                remote.busy = None;
-                remote.login_error = Some("Companion did not acknowledge the login command.".into());
+            // Clear the stale command so the timeout is handled (and logged) once.
+            if let Some((e, _)) = self.inflight.take() {
+                self.note(format!("No reply to command ({e:?}), continuing"));
+                self.on_timeout(e);
             }
         }
         let login_pending = self.remotes.values().any(|r| r.login_deadline.is_some());
@@ -388,9 +393,7 @@ impl App {
                 LinkEvent::Closed(err) => {
                     self.link = None;
                     self.conn = Conn::Disconnected;
-                    self.queue.clear();
-                    self.inflight = None;
-                    self.syncing = false;
+                    self.abandon_commands();
                     match err {
                         Some(e) => {
                             self.note(format!("Connection closed: {e}"));
@@ -590,6 +593,20 @@ impl App {
             }
             (Expect::Quiet, _) => {}
             (e, f) => self.note(format!("Unexpected reply {f:?} for {e:?}")),
+        }
+    }
+
+    fn on_timeout(&mut self, expect: Expect) {
+        match expect {
+            Expect::Sync => self.syncing = false,
+            Expect::Login(pk) => {
+                let remote = self.remote(pk);
+                remote.busy = None;
+                remote.login_error = Some("Companion did not acknowledge the login command.".into());
+            }
+            Expect::Dm(key, id) | Expect::ChannelMsg(key, id) => self.set_status(key, id, Status::Failed),
+            Expect::Remote(pk, _) | Expect::Trace(pk) | Expect::Binary(pk, _) => self.remote(pk).busy = None,
+            _ => {}
         }
     }
 
@@ -1605,6 +1622,34 @@ mod tests {
         assert_eq!(m.repeats.len(), 1);
         assert_eq!(m.repeats[0].0, vec![0x5a]);
     }
+    #[test]
+    fn unanswered_send_fails_once_and_clears_inflight() {
+        let mut app = test_app();
+        app.conn = Conn::Connected;
+        let key = ChatKey::Contact([0x42; 32]);
+        let id = outgoing(&mut app, key, 7000, "hi");
+        app.msg_mut(key, id).unwrap().status = Status::Pending;
+        app.inflight = Some((Expect::Dm(key, id), Instant::now() - CMD_TIMEOUT));
+        app.pump();
+        assert!(app.inflight.is_none());
+        assert_eq!(app.find_message(key, id).unwrap().status, Status::Failed);
+        let logged = app.log.len();
+        app.pump();
+        assert_eq!(app.log.len(), logged, "a timed-out command is reported once, not every tick");
+    }
+
+    #[test]
+    fn queued_sends_fail_when_the_link_drops() {
+        let mut app = test_app();
+        let key = ChatKey::Channel([7; 16]);
+        let id = outgoing(&mut app, key, 7000, "queued");
+        app.msg_mut(key, id).unwrap().status = Status::Pending;
+        app.queue.push_back(Cmd { frame: vec![], expect: Expect::ChannelMsg(key, id) });
+        app.disconnect();
+        assert!(app.queue.is_empty());
+        assert_eq!(app.find_message(key, id).unwrap().status, Status::Failed);
+    }
+
     #[test]
     fn urls() {
         assert_eq!(url_decode("a%20b+c%2Fd"), "a b c/d");

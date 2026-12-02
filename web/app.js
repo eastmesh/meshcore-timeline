@@ -168,8 +168,10 @@ function updatePlaybackMarkers() {
   const board=$('board'),hasCue=Number.isFinite(cueTime),hasPlayhead=Number.isFinite(playheadTime);
   updateTimeReadout();
   board.classList.toggle('has-cue',hasCue);board.classList.toggle('has-playhead',hasPlayhead);
-  for(const lane of board.querySelectorAll('.lane')) {
-    const width=lane.clientWidth;
+  if(!hasCue && !hasPlayhead) return;
+  const lanes=[...board.querySelectorAll('.lane')],widths=lanes.map(lane=>lane.clientWidth);
+  for(const [index,lane] of lanes.entries()) {
+    const width=widths[index];
     if(hasCue) lane.style.setProperty('--cue-x',`${(cueTime-start)/span*width}px`);
     if(hasPlayhead) lane.style.setProperty('--playhead-x',`${(playheadTime-start)/span*width}px`);
   }
@@ -211,8 +213,9 @@ function moveVisibleTrack(key,direction) {
   const visible=[...$('board').querySelectorAll('.row[data-track-key]')].map(row=>row.dataset.trackKey);
   const from=visible.indexOf(key),to=from+direction;
   if(from<0 || to<0 || to>=visible.length) return false;
+  const shown=new Set(visible);
   [visible[from],visible[to]]=[visible[to],visible[from]];
-  trackOrder=mergeVisibleTrackOrder(trackOrder,trackOrder.filter(k=>[...$('board').querySelectorAll('.row[data-track-key]')].some(row=>row.dataset.trackKey===k)),visible);
+  trackOrder=mergeVisibleTrackOrder(trackOrder,trackOrder.filter(k=>shown.has(k)),visible);
   persistTrackOrder();timeline();
   $('board').querySelector(`.row[data-track-key="${key}"] .track-reorder`)?.focus({preventScroll:true});
   return true;
@@ -346,9 +349,22 @@ function selectTrack(i, redraw=true) {
   if (redraw && followLive) timeline();
   else updateMessageNav();
 }
+// Messages grouped by track and sorted by time. Rebuilt only when `data` is replaced
+// (each refresh) or grows (demo sends), so timeline redraws stop rescanning every message per track.
+const compareMessages=(a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0);
+let trackMessageIndex={source:null,length:-1,byTrack:new Map()};
+function trackMessages(id) {
+  if(trackMessageIndex.source!==data || trackMessageIndex.length!==data.length) {
+    const byTrack=new Map();
+    for(const m of data) { let list=byTrack.get(m[0]); if(!list) byTrack.set(m[0],list=[]); list.push(m); }
+    for(const list of byTrack.values()) list.sort(compareMessages);
+    trackMessageIndex={source:data,length:data.length,byTrack};
+  }
+  return trackMessageIndex.byTrack.get(id) || [];
+}
 function newestTime(id) {
   let time=-Infinity;
-  for(const m of data) if(m[0]===id && Number.isFinite(m[1])) time=Math.max(time,m[1]);
+  for(const m of trackMessages(id)) if(Number.isFinite(m[1])) time=Math.max(time,m[1]);
   return time;
 }
 function syncTrackingControls() {
@@ -394,7 +410,7 @@ function zoom(next, fraction = .5, anchorOverride = null) {
   span = next;
 }
 function messagesForActiveTrack() {
-  return data.filter(m=>m[0]===channel()).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
+  return trackMessages(channel());
 }
 function updateMessageNav() {
   if(playbackQueue.length && playbackIndex>=0) {
@@ -598,7 +614,7 @@ function navigateMessageReader(direction) {
 }
 function trackMatchesSearch(track,query) {
   if(!query) return true;
-  return String(track.name || '').toLowerCase().includes(query) || data.some(message=>message[0]===track.id && String(message[3] ?? '').toLowerCase().includes(query));
+  return String(track.name || '').toLowerCase().includes(query) || trackMessages(track.id).some(message=>String(message[3] ?? '').toLowerCase().includes(query));
 }
 function rulerTickStep(width) {
   const desired=Math.max(5,Math.min(12,Math.floor(width/110)));
@@ -742,25 +758,34 @@ function timeline() {
   const query = $('trackSearch').value.trim().toLowerCase();
   const allTracks=[...channels.flatMap((name,id)=>name?[{id,name,kind:'channel'}]:[]),...contacts.values()];
   const allTrackKeys=allTracks.map(t=>trackKey(t.kind,t.id));
-  trackOrder=[...trackOrder,...allTrackKeys.filter(key=>!trackOrder.includes(key))];
+  const knownOrder=new Set(trackOrder);
+  trackOrder=[...trackOrder,...allTrackKeys.filter(key=>!knownOrder.has(key))];
+  const orderIndex=new Map(trackOrder.map((key,index)=>[key,index]));
   const matching=allTracks.filter(t=>trackMatchesSearch(t,query));
-  const tracks=matching.filter(t=>(t.kind === 'channel' || data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id))) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>trackOrder.indexOf(trackKey(a.kind,a.id))-trackOrder.indexOf(trackKey(b.kind,b.id)));
+  const tracks=matching.filter(t=>(t.kind === 'channel' || trackMessages(t.id).length || addedTimelineTracks.has(trackKey(t.kind,t.id))) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>orderIndex.get(trackKey(a.kind,a.id))-orderIndex.get(trackKey(b.kind,b.id)));
   if(!tracks.length) {
-    const hasContent=matching.some(t=>t.kind === 'channel' || data.some(m=>m[0]===t.id) || addedTimelineTracks.has(trackKey(t.kind,t.id)));
+    const hasContent=matching.some(t=>t.kind === 'channel' || trackMessages(t.id).length || addedTimelineTracks.has(trackKey(t.kind,t.id)));
     const reason=query && !matching.length?'No tracks or loaded messages match your search.':focusedTrackKey && hasContent?'Matching tracks are outside the focused track.':hasContent?'Matching tracks are hidden. Use Show all to reveal them.':'No tracks have messages yet.';
     board.append(element('p',reason,'muted'));
   }
-  tracks.forEach(({name,id:i,kind}) => {
+  // Layout is batched across tracks: build every row, read lane widths once, add all clips,
+  // then measure clip heights once. Interleaving reads and writes forced a reflow per track.
+  const trackRows=tracks.map(({name,id:i,kind}) => {
     const lane=row(name,i,kind);
     const rowHeight=focusedTrackKey ? Math.max(80,board.clientHeight-(board.querySelector('.row:first-child')?.offsetHeight||40)-2) : trackHeightForLines(trackHeightLines,mobileTracks);
     const clipInset=trackHeightLines===1 && !focusedTrackKey ? 0 : 3;
     lane.parentElement.style.height=`${rowHeight}px`;
     lane.parentElement.style.minHeight=`${rowHeight}px`;
     lane.style.setProperty('--track-row-height',`${rowHeight}px`);
+    return {lane,i,kind,rowHeight,clipInset};
+  });
+  const laneWidths=trackRows.map(({lane})=>lane.clientWidth);
+  const stackLayouts=trackRows.map(({lane,i,kind,rowHeight,clipInset},rowIndex) => {
+    const laneWidth=laneWidths[rowIndex];
     const bubbleWidth=Math.min(340,Math.max(0,window.innerWidth-170));
-    const messages=data.filter(m=>m[0]===i && m[1]>=start-(bubbleWidth/lane.clientWidth)*span && m[1]<start+span).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
+    const messages=trackMessages(i).filter(m=>m[1]>=start-(bubbleWidth/laneWidth)*span && m[1]<start+span);
     const placed=messages.map(message=>{
-      const x=(message[1]-start)/span*lane.clientWidth;
+      const x=(message[1]-start)/span*laneWidth;
       const left=x;
       return {message,x,left,right:left+bubbleWidth};
     }).sort((a,b)=>a.left-b.left || a.message[1]-b.message[1] || (a.message[4]??0)-(b.message[4]??0));
@@ -772,7 +797,7 @@ function timeline() {
     }
     const lineHeightLimit=rowHeight-2*clipInset;
     lane.style.setProperty('--track-clip-height',`${Math.max(1,lineHeightLimit-Math.max(0,stackEnds.length-1)*8)}px`);
-    const stackHeights=[],stackClips=[];
+    const stackClips=[];
     const clipFragment=document.createDocumentFragment();
     for(const {message:m,x,stack} of placed) {
       const b=element('button','','clip');
@@ -793,7 +818,7 @@ function timeline() {
       const previous=oldPositions.get(b.dataset.timelineKey);
       if(liveTrack && hadTimeline && previous===undefined) b.classList.add('live-enter');
       if(animateFollow && hadTimeline && previousSpan===span && (previous!==undefined || start!==previousStart)) {
-        b.style.left=`${previous!==undefined?previous:(m[1]-previousStart)/previousSpan*lane.clientWidth}px`;
+        b.style.left=`${previous!==undefined?previous:(m[1]-previousStart)/previousSpan*laneWidth}px`;
         followTargets.push([b,`${(m[1]-start)/span*100}%`]);
       }
       b.title=m[3];b.setAttribute('aria-current',String(m===selected));
@@ -806,9 +831,11 @@ function timeline() {
       (stackClips[stack] ||= []).push(b);
     }
     lane.append(clipFragment);
-    for(let stack=0;stack<stackClips.length;stack++) {
-      for(const clip of stackClips[stack]||[]) stackHeights[stack]=Math.max(stackHeights[stack]||0,clip.offsetHeight);
-    }
+    return {stackClips,rowHeight,clipInset};
+  });
+  const measuredStacks=stackLayouts.map(({stackClips})=>stackClips.map(clips=>(clips||[]).reduce((height,clip)=>Math.max(height,clip.offsetHeight),0)));
+  stackLayouts.forEach(({stackClips,rowHeight,clipInset},rowIndex) => {
+    const stackHeights=measuredStacks[rowIndex];
     let stackTop=clipInset, spacingScale=1;
     for(const height of stackHeights) {
       const offset=stackTop-clipInset;
@@ -939,7 +966,8 @@ $('composer').onsubmit = async e => {
   if(!$('draft').disabled) draft.focus({preventScroll:true});
   if (live) {
     const ch = channel();
-    if (new TextEncoder().encode(text).length > (contacts.has(ch)?150:byteLimit)) { $('demoNotice').textContent = `Message exceeds ${byteLimit} UTF-8 bytes`; return; }
+    const limit=contacts.has(ch)?150:byteLimit;
+    if (new TextEncoder().encode(text).length > limit) { $('demoNotice').textContent = `Message exceeds ${limit} UTF-8 bytes`; return; }
     try { await action('send',{destination:ch,text}); if (drafts[ch]?.trim() === text) drafts[ch]=''; syncComposer(); await refresh(); }
     catch (err) { $('demoNotice').textContent = err.message; }
     return;

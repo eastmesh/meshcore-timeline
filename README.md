@@ -33,6 +33,10 @@ These screenshots show sample traffic, not messages from a live radio.
 - Click a track name to choose its color. Drag its handle to reorder it, or use Alt+Up/Down while the handle is focused. Use its eye to hide or unhide it; **Show all** temporarily reveals hidden tracks without clearing their saved choices. Track display preferences are local to the browser.
 - **Follow latest** follows the selected conversation's newest message; **Live edge** tracks the current time. The top-right readout turns red and displays current local time while Live edge is active.
 
+## E-reader (Kindle) view
+
+Open `http://<host-ip>:8876/kindle` in a Kindle Paperwhite's browser (or any e-reader) for a read-only timeline. Time runs down the page, eight messages per screen, with large **Earlier** / **Later** / **Latest** buttons, day headings, and markers for quiet gaps. It is plain black-and-white HTML with no JavaScript or animation, so e-ink doesn't flash. Conversation types are shown by border style (solid channel, dashed DM, double room); tap a conversation at the bottom to show only that one. It refreshes when you tap **Refresh**, or every minute if you turn on auto-refresh (only on the latest page, so it never moves you while reading older messages). Times use the host's time zone in 24-hour format. Hidden tracks and colours from the main page are browser-only settings and aren't applied here.
+
 ## Themes
 
 Settings → Display has two independent menus. **Theme style** is shape and texture; **Color scheme** is the palette. Any style works with any scheme.
