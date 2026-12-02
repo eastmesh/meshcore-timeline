@@ -9,11 +9,6 @@ license = "GPL-3.0-only"
 name = "meshcore-rust-client"
 path = "src/main.rs"
 
-# Standalone theme editor (double-click program; shares the data folder with the service).
-[[bin]]
-name = "farscape-theme-editor"
-path = "src/bin/theme-editor.rs"
-
 [dependencies]
 serde_json = "1"
 tiny_http = "0.12"

@@ -5,7 +5,7 @@
     python3 tools/third_party_notices.py --check  # exit 1 if the file is out of date
 
 Collects each dependency's own licence/notice files from the cargo registry
-(identical texts are printed once), plus the licences of the fonts embedded by egui.
+(identical texts are printed once), plus licences for fonts embedded by the web service.
 """
 import json
 import os
@@ -76,13 +76,10 @@ def licence_files(pkg_dir, name):
     return found
 
 
-# Fonts embedded in the service and theme-editor executables, with their licence files.
+# Fonts embedded in the Farscape web service, with their licence files.
 BUNDLED_FONTS = [
     ("Lora", "Lora-Variable.ttf", "Lora-OFL.txt"),
     ("Ubuntu Light", "Ubuntu-Light.ttf", "UFL.txt"),
-    ("Hack", "Hack-Regular.ttf", "Hack-Regular.txt"),
-    ("emoji-icon-font", "emoji-icon-font.ttf", "emoji-icon-font-mit-license.txt"),
-    ("Noto Emoji (modified: static Regular instance, layout tables removed)", "NotoEmoji-Regular.ttf", "NotoEmoji-OFL.txt"),
 ]
 
 
@@ -112,14 +109,13 @@ def generate():
     w = max(len(r[0]) for r in rows)
     out = [
         "THIRD-PARTY SOFTWARE NOTICES",
-        "Rust Desktop Client for MeshCore",
+        "Farscape Web Service for MeshCore",
         "",
         "This application is licensed under the GNU General Public License v3.0 (see LICENSE).",
         "It includes the open-source components listed below, each under its own licence.",
         "Where a component offers a choice of licences, any of them may apply. This list covers",
         "every platform (Linux, Windows and macOS), so a given build contains only a subset.",
-        "Embedded fonts: Lora (SIL Open Font Licence 1.1), Ubuntu Light (Ubuntu Font Licence 1.0),",
-        "Hack (MIT / Bitstream Vera), emoji-icon-font (MIT) and Noto Emoji (SIL Open Font Licence 1.1);",
+        "Embedded fonts: Lora (SIL Open Font Licence 1.1) and Ubuntu Light (Ubuntu Font Licence 1.0);",
         "licence texts under BUNDLED FONTS.",
         "System fonts that the app loads at run time are not distributed with it.",
         "",

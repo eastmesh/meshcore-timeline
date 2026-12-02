@@ -47,7 +47,7 @@ Settings → Display has two independent menus. **Theme style** is shape and tex
 
 ## Custom themes
 
-The separate **Farscape theme editor** (a standalone program in the release downloads; see [tools/theme-editor](tools/theme-editor/README.md)) lets you make your own colour schemes and theme styles in a WYSIWYG editor: colours, borders, layout, icons, and drag-to-move elements. They appear under Settings → Display, in the Color scheme and Theme style menus.
+The standalone [**Farscape Theme Tool**](https://github.com/eastmesh/farscape-theme-tool/releases/latest) provides Windows and Linux Mint downloads for creating colour schemes and theme styles in a WYSIWYG editor: colours, borders, layout, icons, and drag-to-move elements. Saved themes appear under Settings → Display, in the Color scheme and Theme style menus.
 
 ## Linux installation
 

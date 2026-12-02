@@ -213,7 +213,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                 _ => None,
             };
             if let Some((mime, bytes)) = asset { respond(req, 200, mime, bytes.to_vec()); continue; }
-            // Themes made with the standalone theme editor (read fresh so a refresh picks up changes).
+            // Themes made with the standalone Farscape Theme Tool (read fresh so refreshes pick up changes).
             if path == "/kindle" {
                 let query = req.url().split_once('?').map_or("", |(_, q)| q).to_string();
                 respond(req, 200, "text/html; charset=utf-8", kindle_page(&app, &mut ids, &query).into_bytes()); continue;

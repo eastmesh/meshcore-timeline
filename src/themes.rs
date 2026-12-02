@@ -1,7 +1,7 @@
 //! User-made appearance. Farscape separates a theme *style* (`data-theme`: shape, layout, texture) from a
-//! colour *scheme* (`data-color-scheme`: palette). The standalone theme editor writes `themes.json` into the data directory;
+//! colour *scheme* (`data-color-scheme`: palette). The standalone Farscape Theme Tool writes `themes.json` into the data directory;
 //! the web service reads it at request time so a browser refresh picks up changes.
-//! Shared by both binaries (see `src/bin/theme-editor.rs`).
+//! This file format is shared with the standalone tool's `themes.json`.
 
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -78,15 +78,6 @@ pub fn load() -> Value {
     let ok = std::fs::File::open(themes_path()).and_then(|f| f.take(MAX_TOTAL as u64 * 2).read_to_end(&mut bytes)).is_ok();
     let parsed = ok.then(|| serde_json::from_slice::<Value>(&bytes).ok()).flatten();
     parsed.and_then(|v| clean_pack(&v).ok()).unwrap_or_else(|| json!({"styles":[],"schemes":[]}))
-}
-
-pub fn save(v: &Value) -> Result<Value, String> {
-    let clean = clean_pack(v)?;
-    let path = themes_path();
-    let tmp = path.with_extension("new");
-    std::fs::write(&tmp, clean.to_string()).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("Could not save {}: {e}", path.display()) })?;
-    Ok(clean)
 }
 
 fn each<'a>(pack: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> { pack[key].as_array().into_iter().flatten() }
