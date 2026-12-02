@@ -824,10 +824,21 @@ function timeline() {
         followTargets.push([b,`${(m[1]-start)/span*100}%`]);
       }
       b.title=m[3];b.setAttribute('aria-current',String(m===selected));
-      let longPressTimer=0;
+      let longPressTimer=0, touchDoubleTapTimer=0, lastTouchAt=0;
       b.addEventListener('pointerdown',e=>{
         if(e.button!==0 && e.pointerType!=='touch') return;
         b.longPressTriggered=false;
+        if(e.pointerType==='touch') {
+          const now=performance.now();
+          if(now-lastTouchAt<=350) {
+            clearTimeout(touchDoubleTapTimer); touchDoubleTapTimer=0; lastTouchAt=0;
+            b.longPressTriggered=true; openMessageReader(m);
+          } else {
+            lastTouchAt=now;
+            touchDoubleTapTimer=window.setTimeout(()=>{touchDoubleTapTimer=0;lastTouchAt=0;},350);
+          }
+          return;
+        }
         longPressTimer=window.setTimeout(()=>{longPressTimer=0;b.longPressTriggered=true;openMessageReader(m);},550);
       });
       const cancelLongPress=()=>{if(longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}};

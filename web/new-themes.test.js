@@ -117,8 +117,9 @@ test('Logic · Vivid inherits every Logic rule and adds saturated message colour
   assert.match(html,/html\[data-theme="logic-vivid"\]\{--style-icon-weight:1\.55;/);
   assert.match(html,/html\[data-theme="logic-vivid"\] #controls \.control-group/);
   const vivid=html.slice(html.indexOf('/* ---- Logic · Vivid'));
-  assert.match(vivid,/:not\(\.dm-failed\)\{background:color-mix\(in srgb,var\(--bubble-color,var\(--track\)\) 62%,#000\)/,'fallback bubbles for browsers without relative colour');
-  assert.match(vivid,/@supports \(color:oklch\(from red l c h\)\)\{[^]*oklch\(from var\(--bubble-color,var\(--track\)\) \.44 max\(c,\.2\) h\)/,'high-chroma bubbles');
+  assert.match(vivid,/:not\(\.dm-failed\)\{background:color-mix\(in srgb,var\(--bubble-color,var\(--track\)\) 62%,#000\)/,'muted bubbles preserve the selected color');
+  assert.match(vivid,/border-left-color:var\(--bubble-color,var\(--track\)\)/,'selected color remains the message edge highlight');
+  assert.match(vivid,/logic-vivid-color-preserving-override/,'vibrant skin overrides fixed-lightness color conversion');
   assert.match(vivid,/body \.chatlog article\.outgoing\{background:var\(--vivid-out\)/);
   assert.match(vivid,/\[data-color-scheme\$="-light"\] [^{]*:not\(\.dm-failed\)\{background:oklch\(from/,'light schemes get light vivid bubbles with dark text');
   assert.doesNotMatch(vivid,/[{;]min-(?:height|width):/);

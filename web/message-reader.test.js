@@ -16,6 +16,8 @@ test('message reader is a dialog with scoped navigation and a shared reply host'
  assert.match(app,/moveComposerTo\(\$\('readerComposer'\)\)/);
  assert.match(app,/longPressTimer/);
  assert.match(app,/navigator\.clipboard/);
+ assert.match(app,/touchDoubleTapTimer/);
+ assert.match(app,/pointerType==='touch'/);
 });
 test('reader navigation stays in the selected channel and respects boundaries',()=>{
  const adjacent=load('readerAdjacentMessage');
