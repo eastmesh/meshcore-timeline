@@ -35,7 +35,7 @@ These screenshots show sample traffic, not messages from a live radio.
 
 ## Custom themes
 
-The separate **Farscape theme editor** (a standalone program in the release downloads; see [tools/theme-editor](tools/theme-editor/README.md)) lets you restyle Farscape in a WYSIWYG editor: colours, borders, layout, icons, and drag-to-move elements. Your themes appear under Settings → Display.
+The separate **Farscape theme editor** (a standalone program in the release downloads; see [tools/theme-editor](tools/theme-editor/README.md)) lets you make your own colour schemes and theme styles in a WYSIWYG editor: colours, borders, layout, icons, and drag-to-move elements. They appear under Settings → Display, in the Color scheme and Theme style menus.
 
 ## Linux installation
 

@@ -215,11 +215,27 @@ export function overridesCss(S, overrides) {
   }).join('\n');
 }
 
-export function normalizeTheme(raw) {
-  const scheme = raw?.scheme === 'light' ? 'light' : 'dark';
-  const base = scheme === 'light' ? DEFAULT_LIGHT : DEFAULT_DARK;
+const MODES = ['dark', 'light'];
+
+function idSlug(raw, label, strip) {
+  let slug = slugify(raw ? String(raw).replace(/^x-/, '') : label) || 'theme';
+  if (strip) slug = slug.replace(/-(dark|light)$/, '');
+  return slug.replace(/-(dark|light)$/, '') || 'theme';
+}
+const cleanLabel = (raw, fallback) => String(raw ?? '').replace(/[<>&"\n\r]/g, '').trim().slice(0, 40) || fallback;
+
+/** A colour scheme is the palette only (Farscape's `data-color-scheme`). Ids end in -dark/-light like the built-in schemes. */
+export function normalizeScheme(raw) {
+  const mode = raw?.mode === 'light' || (raw?.mode === undefined && /-light$/.test(raw?.id ?? '')) ? 'light' : 'dark';
+  const base = mode === 'light' ? DEFAULT_LIGHT : DEFAULT_DARK;
   const colors = {};
   for (const [key] of COLOR_FIELDS) colors[key] = HEX.test(raw?.colors?.[key] ?? '') ? raw.colors[key].toLowerCase() : base[key];
+  const label = cleanLabel(raw?.label, 'Untitled scheme');
+  return { id: `${ID_PREFIX}${idSlug(raw?.id, label, true)}-${mode}`, label, mode, colors };
+}
+
+/** A theme style is structure and shape (Farscape's `data-theme`): layout numbers plus per-element edits. It never sets palette colours. */
+export function normalizeStyle(raw) {
   const layout = { ...DEFAULT_LAYOUT };
   for (const [key, spec] of Object.entries(LAYOUT_FIELDS)) {
     const n = Number(raw?.layout?.[key]);
@@ -228,87 +244,83 @@ export function normalizeTheme(raw) {
   if (SHADOWS[raw?.layout?.buttonShadow]) layout.buttonShadow = raw.layout.buttonShadow;
   if (FONTS[raw?.layout?.font]) layout.font = raw.layout.font;
   if (FONTS[raw?.layout?.headingFont]) layout.headingFont = raw.layout.headingFont;
-  const label = String(raw?.label ?? '').replace(/[<>&"\n\r]/g, '').trim().slice(0, 40) || 'Untitled theme';
-  let slug = slugify(raw?.id ? String(raw.id).replace(/^x-/, '') : label) || 'theme';
-  slug = slug.replace(/-light$/, '') || 'theme';
-  return { id: ID_PREFIX + slug, label, scheme, colors, layout, overrides: normalizeOverrides(raw?.overrides) };
+  const label = cleanLabel(raw?.label, 'Untitled style');
+  return { id: ID_PREFIX + idSlug(raw?.id, label, false), label, layout, overrides: normalizeOverrides(raw?.overrides) };
 }
 
-export function validateThemes(list) {
+function dedupe(list, normalize, suffixOf = () => '') {
   const seen = new Set();
-  return list.map(normalizeTheme).map(t => {
+  return (Array.isArray(list) ? list : []).map(normalize).map(t => {
+    const stem = suffixOf(t) ? t.id.slice(0, -suffixOf(t).length) : t.id;
     let id = t.id, n = 2;
-    while (seen.has(id)) id = `${t.id}-${n++}`;
+    while (seen.has(id)) id = `${stem}-${n++}${suffixOf(t)}`;
     seen.add(id);
     return { ...t, id };
   });
 }
+export const validateSchemes = (list) => dedupe(list, normalizeScheme, t => `-${t.mode}`);
+export const validateStyles = (list) => dedupe(list, normalizeStyle);
 
-/** CSS for one theme. Every selector is scoped to html[data-theme="<id>"]; nothing leaks into built-in themes. */
-export function themeCss(input) {
-  const t = normalizeTheme(input), c = t.colors, l = t.layout, S = `html[data-theme="${t.id}"]`;
+/** CSS for one colour scheme: variables only. Farscape's shared surface rules read these for every `x-` scheme. */
+export function schemeCss(input) {
+  const t = normalizeScheme(input), c = t.colors;
+  return [
+    `/* ${t.label.replace(/[^\w .-]/g, '')} (${t.id}) */`,
+    `html[data-color-scheme="${t.id}"]{color-scheme:${t.mode};--theme-ink:${c.ink};--theme-muted:${c.muted};--theme-surface:${c.surface};--theme-input:${c.input};--theme-button:${c.button};--theme-border:${c.border};--theme-ruler:${c.ruler};--theme-track:${c.track};--theme-lane:${c.lane};--theme-bubble:${c.bubble};--theme-chat:${c.chat};--scene-body:${c.body};--scene-header:linear-gradient(115deg,${c.headerFrom},${c.headerTo});--scene-accent:${c.accent};--scene-active:${c.active};--scene-outgoing:${c.outgoing}}`,
+  ].join('\n');
+}
+
+/** CSS for one theme style. Every selector is scoped to html[data-theme="<id>"]. Colours come from whichever scheme is active. */
+export function styleCss(input) {
+  const t = normalizeStyle(input), l = t.layout, S = `html[data-theme="${t.id}"]`;
   const BTN = `:is(#controls,body>header,#radio,#timelineChatDialog,#composer) button:not(.name)`;
   const desktop = (css) => `@media(min-width:581px){${css}}`;
   const rules = [
-    `/* ${t.label.replace(/[^\w .-]/g, "")} (${t.id}) */`,
-    `${S}{color-scheme:${t.scheme};--theme-ink:${c.ink};--theme-muted:${c.muted};--theme-surface:${c.surface};--theme-input:${c.input};--theme-button:${c.button};--theme-border:${c.border};--theme-ruler:${c.ruler};--theme-track:${c.track};--theme-lane:${c.lane};--theme-bubble:${c.bubble};--theme-chat:${c.chat};--scene-body:${c.body};--scene-header:linear-gradient(115deg,${c.headerFrom},${c.headerTo});--scene-accent:${c.accent};--scene-active:${c.active};--scene-outgoing:${c.outgoing}}`,
-    `${S} body{background:var(--scene-body);color:var(--theme-ink);font-family:${FONTS[l.font].css}}`,
-    `${S} body>header{background:var(--scene-header);color:var(--theme-ink);border-color:var(--theme-border);backdrop-filter:none;box-shadow:none}`,
-    `${S} body>header strong{color:var(--theme-ink);text-shadow:none;font-family:${FONTS[l.headingFont].css}}`,
-    `${S} :is(.timeline-toolbar,dialog,#radioTabs,.settings-header,#reader,#roomControls){background:var(--theme-surface);color:var(--theme-ink);border-color:var(--theme-border)}`,
-    `${S} :is(button,input,select){background:var(--theme-button);color:var(--theme-ink);border-color:var(--theme-border)}`,
-    `${S} input::placeholder{color:var(--theme-muted);opacity:1}`,
-    `${S} :is(#controls,body>header,#radio,#timelineChatDialog,#composer) button[aria-pressed="true"]:not(#liveToggle):not(#playToggle):not(#showAll){background:var(--scene-active);color:var(--theme-ink);border-color:var(--scene-accent)}`,
-    `${S} :is(#controls,body>header,#radio,#timelineChatDialog,#composer,#board) :is(button,input,select):focus-visible{outline:2px solid var(--scene-accent);outline-offset:2px}`,
-    `${S} :is(small,.muted,time,.settings-page legend,#conversations h2){color:var(--theme-muted)}`,
-    `${S} .chatlog article{background:var(--theme-chat);color:var(--theme-ink);border-radius:${l.bubbleRadius}px}`,
-    `${S} .chatlog article.outgoing{background:var(--scene-outgoing);color:var(--theme-ink)}`,
-    `${S} .board{background:var(--theme-lane);border-color:var(--theme-border)}`,
-    `${S} .playhead-readout:not(.live){background:var(--theme-surface);color:var(--scene-accent);border-color:var(--scene-accent)}`,
-    `${S} #zoomSlider{accent-color:var(--scene-accent)}`,
+    `/* ${t.label.replace(/[^\w .-]/g, '')} (${t.id}) */`,
+    `${S} body{font-family:${FONTS[l.font].css}}`,
+    `${S} body>header strong{font-family:${FONTS[l.headingFont].css}}`,
+    `${S} .chatlog article{border-radius:${l.bubbleRadius}px}`,
     `${S} ${BTN}{border-radius:${l.buttonRadius}px;box-shadow:${SHADOWS[l.buttonShadow].css}}`,
     `${S} #board .clip{border-radius:${l.bubbleRadius}px}`,
     `${S} #board .row[data-track-key] .clip{font-size:${l.messageFontSize}px}`,
     desktop(`${S} #board .row{grid-template-columns:${l.trackHeaderWidth}px minmax(550px,1fr)}${S} .chat-layout{grid-template-columns:minmax(175px,${l.sidebarWidth}px) minmax(0,1fr)}${S} #controls .icon-button{min-width:${l.controlSize}px;min-height:${l.controlSize}px}`),
   ];
-  if (t.scheme === 'light') {
-    rules.push(
-      `${S} dialog,${S} #radioTabs{background:var(--theme-surface);color:var(--theme-ink);border-color:var(--theme-border)}`,
-      `${S} #board .clip-sender{background:rgba(0,0,0,.12)}`,
-      `${S} #board .tick.now-marker{color:#a92e25}`,
-    );
-  }
   if (t.overrides.length) rules.push('/* element edits */', overridesCss(S, t.overrides));
   return rules.join('\n');
 }
 
-export function allCss(themes) {
-  return validateThemes(themes).map(themeCss).join('\n');
-}
-
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Read the built-in themes (id, label, colours where the stylesheet defines them) from index.html. */
+/** Approximate layout of the built-in styles, so “Duplicate” starts somewhere close. */
+export const BUILTIN_STYLE_LAYOUTS = {
+  modern: { buttonRadius: 9, bubbleRadius: 11, buttonShadow: 'soft' },
+  original: { buttonRadius: 4, bubbleRadius: 8, buttonShadow: 'flat' },
+  logic: { buttonRadius: 3, bubbleRadius: 8, buttonShadow: 'raised' },
+  mixer: { buttonRadius: 5, bubbleRadius: 8, buttonShadow: 'raised' },
+  studio80: { buttonRadius: 3, bubbleRadius: 6, buttonShadow: 'raised' },
+};
+
+/** Read the built-in styles and colour schemes (with palettes) from Farscape's index.html. */
 export function parseBuiltIns(html) {
-  const select = /<select id="themeChoice">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
-  const withoutCustom = select;
-  const options = [...withoutCustom.matchAll(/<option value="([^"]+)">([^<]*)<\/option>/g)].map(m => ({ id: m[1], label: m[2] }));
+  const options = (id) => {
+    const body = new RegExp(`<select id="${id}">([\\s\\S]*?)</select>`).exec(html)?.[1] ?? '';
+    return [...body.matchAll(/<option value="([^"]+)">([^<]*)<\/option>/g)].map(m => ({ id: m[1], label: m[2] }));
+  };
   const style = html.slice(html.indexOf('<style>'), html.lastIndexOf('</style>'));
   const vars = (body) => Object.fromEntries([...body.matchAll(/--([a-z-]+):((?:[^;{}()]|\([^)]*\))+)/g)].map(m => [m[1], m[2].trim()]));
   const ruleVars = (selector) => {
     const out = {};
-    const re = new RegExp(`${escRe(selector)}\\{([^}]*)\\}`, 'g');
-    for (const m of style.matchAll(re)) Object.assign(out, vars(m[1]));
+    for (const m of style.matchAll(new RegExp(`${escRe(selector)}\\{([^}]*)\\}`, 'g'))) Object.assign(out, vars(m[1]));
     return out;
   };
-  return options.map(({ id, label }) => {
-    const light = id.endsWith('-light');
-    const v = { ...ruleVars(':root'), ...(light ? ruleVars('html[data-theme$="-light"]') : {}), ...ruleVars(`html[data-theme="${id}"]`) };
-    const base = light ? DEFAULT_LIGHT : DEFAULT_DARK;
+  const schemes = options('colorScheme').map(({ id, label }) => {
+    const mode = id.endsWith('-light') ? 'light' : 'dark';
+    const v = { ...ruleVars(':root'), ...ruleVars(`html[data-color-scheme="${id}"]`) };
+    const base = mode === 'light' ? DEFAULT_LIGHT : DEFAULT_DARK;
     const hex = (x, fallback) => (HEX.test(x ?? '') ? x : fallback);
     const header = /linear-gradient\([^,]+,(#[0-9a-f]{6}),(#[0-9a-f]{6})/i.exec(v['scene-header'] ?? '');
     const lane = hex(v['theme-lane'], base.lane), surface = hex(v['theme-surface'], base.surface);
-    const colors = {
+    return { id, label, mode, colors: {
       body: hex(v['scene-body'], lane), headerFrom: header?.[1] ?? surface, headerTo: header?.[2] ?? surface,
       surface, button: hex(v['theme-button'], base.button), input: hex(v['theme-input'], base.input),
       border: hex(v['theme-border'], base.border), ink: hex(v['theme-ink'], base.ink), muted: hex(v['theme-muted'], base.muted),
@@ -316,7 +328,8 @@ export function parseBuiltIns(html) {
       ruler: hex(v['theme-ruler'], base.ruler), track: hex(v['theme-track'], base.track), lane,
       bubble: hex(v['theme-bubble'], base.bubble), chat: hex(v['theme-chat'], base.chat),
       outgoing: hex(v['scene-outgoing'], hex(v['theme-chat'], base.outgoing)),
-    };
-    return { id, label, scheme: light ? 'light' : 'dark', colors };
+    } };
   });
+  const styles = options('themeStyle').map(({ id, label }) => ({ id, label, layout: BUILTIN_STYLE_LAYOUTS[id] ?? {} }));
+  return { schemes, styles };
 }

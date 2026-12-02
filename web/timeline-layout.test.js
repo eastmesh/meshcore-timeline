@@ -52,11 +52,12 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(html, /data-settings-tab="display"/);
   assert.match(html, /data-settings-tab="shortcuts"/);
   assert.match(html, /id="timeFormat"/);
-  assert.match(html, /value="modern-light"/);
-  assert.match(html, /value="original-light"/);
-  assert.match(html, /value="logic-light"/);
+  assert.match(html, /id="themeStyle"/);
+  assert.match(html, /id="colorScheme"/);
+  assert.match(html, /value="modern"/);
+  assert.match(html, /value="standard-light"/);
   assert.match(source, /localStorage\.getItem\('themeChoice'\)/);
-  assert.match(source, /modern-light.*original-light.*logic-light/);
+  assert.match(source, /'modern-light':\['modern','standard-light'\]/);
   assert.match(html, /id="shortcutReference"/);
   assert.match(source, /localStorage\.getItem\('timeFormat'\)/);
   assert.match(source, /hour12:timeFormat==='12'/);

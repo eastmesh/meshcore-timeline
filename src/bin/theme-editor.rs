@@ -78,7 +78,7 @@ fn handle(mut req: Request, port: u16) {
             "/preview/" | "/preview" => ("text/html; charset=utf-8", APP_HTML.replacen("<script src=\"app.js", "<style id=\"theme-editor-live\"></style><script src=\"app.js", 1).into_bytes()),
             "/preview/app.js" => ("text/javascript; charset=utf-8", APP_JS.as_bytes().to_vec()),
             "/preview/custom-themes.css" => ("text/css; charset=utf-8", Vec::new()),
-            "/preview/custom-themes.json" => ("application/json", b"[]".to_vec()),
+            "/preview/custom-themes.json" => ("application/json", br#"{"styles":[],"schemes":[]}"#.to_vec()),
             "/preview/fonts/Lora-Variable.ttf" => ("font/ttf", FONT_LORA.to_vec()),
             "/preview/fonts/Ubuntu-Light.ttf" => ("font/ttf", FONT_UBUNTU.to_vec()),
             "/api/state" => ("application/json", mock_state().to_string().into_bytes()),

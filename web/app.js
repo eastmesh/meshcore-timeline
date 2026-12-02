@@ -71,10 +71,37 @@ let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0, playbackRulerF
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
-let themeChoice='modern';
-try { themeChoice=localStorage.getItem('themeChoice'); } catch {}
-if(!['modern','modern-light','original','original-light','logic','logic-light','mixer','aurora','aurora-light','field','field-light','amber','amber-light','studio80','studio80-light'].includes(themeChoice) && !/^x-[a-z0-9-]{1,38}$/.test(themeChoice||'')) themeChoice='modern';
-document.documentElement.dataset.theme=themeChoice;
+const appearanceThemes=['modern','original','logic','mixer','studio80'];
+const colorSchemes=['standard-dark','standard-light','aurora-dark','aurora-light','field-dark','field-light','amber-dark','amber-light'];
+function legacyAppearance(choice) {
+  const paired={
+    'modern':['modern','standard-dark'],'modern-light':['modern','standard-light'],
+    'original':['original','standard-dark'],'original-light':['original','standard-light'],
+    'logic':['logic','standard-dark'],'logic-light':['logic','standard-light'],
+    'mixer':['mixer','standard-dark'],'studio80':['studio80','standard-dark'],'studio80-light':['studio80','standard-light'],
+    'aurora':['modern','aurora-dark'],'aurora-light':['modern','aurora-light'],
+    'field':['modern','field-dark'],'field-light':['modern','field-light'],
+    'amber':['modern','amber-dark'],'amber-light':['modern','amber-light']
+  };
+  const pair=paired[choice] || ['modern','standard-dark'];
+  return {theme:pair[0],scheme:pair[1]};
+}
+// Styles and color schemes made with the Farscape theme editor use ids like x-my-theme (see custom-themes.json).
+const customAppearance=id=>/^x-[a-z0-9-]{1,38}$/.test(id||'');
+function storedAppearance(savedTheme,savedScheme,legacyChoice) {
+  const legacy=legacyAppearance(legacyChoice);
+  return {theme:appearanceThemes.includes(savedTheme)||customAppearance(savedTheme)?savedTheme:legacy.theme,scheme:colorSchemes.includes(savedScheme)||customAppearance(savedScheme)?savedScheme:legacy.scheme};
+}
+let themeStyle='modern', colorScheme='standard-dark';
+try {
+  const saved=storedAppearance(localStorage.getItem('themeStyle'),localStorage.getItem('colorScheme'),localStorage.getItem('themeChoice'));
+  themeStyle=saved.theme;colorScheme=saved.scheme;
+} catch {}
+function applyAppearance(theme=themeStyle,scheme=colorScheme) {
+  document.documentElement.dataset.theme=theme;
+  document.documentElement.dataset.colorScheme=scheme;
+}
+applyAppearance();
 let timeFormat='24';
 try { if(localStorage.getItem('timeFormat')==='12') timeFormat='12'; } catch {}
 let clockLayout='seconds';
@@ -1233,13 +1260,23 @@ function selectSettingsPage(page) {
   for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.setAttribute('aria-pressed',String(tab.dataset.settingsTab===page));
 }
 for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onclick=()=>selectSettingsPage(tab.dataset.settingsTab);
-$('themeChoice').value=themeChoice;
-$('themeChoice').onchange=()=>{ themeChoice=$('themeChoice').value; document.documentElement.dataset.theme=themeChoice; try{localStorage.setItem('themeChoice',themeChoice);}catch{} };
-fetch('custom-themes.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).then(list=>{
-  if(!Array.isArray(list)) return;
-  const select=$('themeChoice');
-  for(const t of list){ if(!/^x-[a-z0-9-]{1,38}$/.test(t.id)) continue; const option=document.createElement('option'); option.value=t.id; option.textContent=String(t.label||t.id); select.append(option); }
-  if(themeChoice.startsWith('x-')) { if(list.some(t=>t.id===themeChoice)) select.value=themeChoice; else { themeChoice='modern'; document.documentElement.dataset.theme=themeChoice; select.value=themeChoice; } }
+$('themeStyle').value=themeStyle;
+$('colorScheme').value=colorScheme;
+$('themeStyle').onchange=()=>{themeStyle=$('themeStyle').value;applyAppearance();try{localStorage.setItem('themeStyle',themeStyle);}catch{}};
+$('colorScheme').onchange=()=>{colorScheme=$('colorScheme').value;applyAppearance();try{localStorage.setItem('colorScheme',colorScheme);}catch{}};
+fetch('custom-themes.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(custom=>{
+  if(!custom||typeof custom!=='object') return;
+  const addCustom=(select,list,current,fallback,reset)=>{
+    const ids=[],group=document.createElement('optgroup');group.label='Custom';
+    for(const item of Array.isArray(list)?list:[]) {
+      if(!customAppearance(item?.id)) continue;
+      const option=document.createElement('option');option.value=item.id;option.textContent=String(item.label||item.id);group.append(option);ids.push(item.id);
+    }
+    if(ids.length) select.append(group);
+    if(customAppearance(current)) { if(ids.includes(current)) select.value=current; else { reset(fallback); select.value=fallback; } }
+  };
+  addCustom($('themeStyle'),custom.styles,themeStyle,'modern',value=>{themeStyle=value;applyAppearance();});
+  addCustom($('colorScheme'),custom.schemes,colorScheme,'standard-dark',value=>{colorScheme=value;applyAppearance();});
 }).catch(()=>{});
 for(const [id,attribute] of [['messageOutlines','messageOutlines'],['buttonOutlines','buttonOutlines']]) {
   let enabled=true;

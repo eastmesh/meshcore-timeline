@@ -39,6 +39,7 @@ details.g{border-top:1px solid #2b3137;padding:4px 0}details.g summary{cursor:po
 .ov{position:fixed;pointer-events:none;z-index:50;display:none}
 #hl{border:1px dashed #78c8f4;background:#78c8f41a}#selbox{border:2px solid #ffb347;box-shadow:0 0 0 1px #000a}#selbox b{position:absolute;left:-2px;top:-20px;background:#ffb347;color:#111;font:600 11px ui-monospace,monospace;padding:1px 6px;border-radius:3px 3px 0 0;white-space:nowrap;max-width:420px;overflow:hidden;text-overflow:ellipsis}
 #ins{background:#3ddc84;box-shadow:0 0 6px #3ddc84}
+.bar label{display:flex;gap:5px;align-items:center;color:#9aa4ac}.bar select{max-width:210px}
 .stage.edit iframe{cursor:crosshair}
 @media(max-width:800px){body{grid-template-columns:1fr;height:auto}main{height:90vh}}
 </style>
@@ -60,30 +61,33 @@ details.g{border-top:1px solid #2b3137;padding:4px 0}details.g summary{cursor:po
   <h2>All element edits</h2><div id="edits" class="edits"></div>
  </div>
  <div id="paneTheme">
- <h2>Themes</h2>
- <div id="list" class="themes"></div>
- <details id="builtWrap" style="margin-top:6px"><summary class="note" style="cursor:pointer">Built-in themes (read-only, duplicate to edit)</summary><div id="builtList" class="themes" style="margin-top:4px"></div></details>
- <div class="row"><button id="new">New theme</button><button id="dup">Duplicate</button><button id="del" class="danger">Delete</button></div>
- <div id="editor">
-  <h2>Basics</h2>
-  <div class="row"><label>Name <input id="label" type="text" maxlength="40" style="width:100%"></label></div>
-  <div class="row"><label>Start from <select id="from" style="width:100%"></select></label><button id="copyFrom" title="Replace the colours below with the chosen theme's">Copy colours</button></div>
-  <div class="row"><label>Mode <select id="scheme"><option value="dark">Dark</option><option value="light">Light</option></select></label><span class="note" id="idNote"></span></div>
-  <h2>Colours</h2><div class="colors" id="colors"></div>
-  <h2>Layout</h2>
+ <h2>Colour schemes <small class="note">· palette</small></h2>
+ <div id="schemeList" class="themes"></div>
+ <div class="row"><button id="newScheme">New scheme</button><button id="dupScheme">Duplicate</button><button id="delScheme" class="danger">Delete</button></div>
+ <div id="schemeEditor" hidden>
+  <div class="row"><label>Name <input id="schemeLabel" type="text" maxlength="40" style="width:100%"></label></div>
+  <div class="row"><label>Mode <select id="schemeMode"><option value="dark">Dark</option><option value="light">Light</option></select></label><label>Start from <select id="from"></select></label><button id="copyFrom" title="Replace the colours below with the chosen scheme's">Copy</button></div>
+  <div class="colors" id="colors"></div>
+ </div>
+ <h2>Theme styles <small class="note">· shape &amp; layout</small></h2>
+ <div id="styleList" class="themes"></div>
+ <div class="row"><button id="newStyle">New style</button><button id="dupStyle">Duplicate</button><button id="delStyle" class="danger">Delete</button></div>
+ <div id="styleEditor" hidden>
+  <div class="row"><label>Name <input id="styleLabel" type="text" maxlength="40" style="width:100%"></label></div>
   <div class="row"><label>Preset <select id="preset"><option value="">Custom</option></select></label></div>
   <div id="sliders"></div>
   <div class="row"><label>Button shadow <select id="buttonShadow"></select></label></div>
   <div class="row"><label>Body font <select id="font"></select></label><label>Title font <select id="headingFont"></select></label></div>
+  <p class="note">Element tweaks from the <b>Element</b> tab are saved into this style.</p>
  </div>
- <p class="note" id="readonly" hidden>Built-in themes are read-only here. Use <b>Duplicate</b> to make an editable copy with the same colours.</p>
+ <p class="note" id="readonly" hidden>Built-in items are read-only. <b>Duplicate</b> one to make an editable copy.</p>
  </div>
  <p class="note">Themes are stored in <code id="where"></code>, which Farscape reads — no rebuild needed.</p>
  <p class="note">Mobile layout (≤580px) keeps its own touch-sized controls; header width, sidebar and toolbar size apply on wider screens.</p>
 </aside>
 <main>
  <div class="bar">
-  <span>Preview width</span>
+  <label>Style <select id="pvStyle"></select></label><label>Colours <select id="pvScheme"></select></label><span>Width</span>
   <button data-w="100%">Fill</button><button data-w="1024px">Tablet</button><button data-w="390px">Phone</button>
   <button id="reload">Reload preview</button><span id="status"></span>
  </div>
@@ -91,61 +95,84 @@ details.g{border-top:1px solid #2b3137;padding:4px 0}details.g summary{cursor:po
 </main>
 <div id="hl" class="ov"></div><div id="selbox" class="ov"><b id="sellabel"></b></div><div id="ins" class="ov"></div>
 <script type="module">
-import {parseBuiltIns,ICONS,normalizeIcon,OVERRIDE_GROUPS,sanitizeValue,sanitizeSelector,COLOR_FIELDS,LAYOUT_FIELDS,SHADOWS,FONTS,LAYOUT_PRESETS,normalizeTheme,themeCss} from '/lib.mjs';
+import {parseBuiltIns,ICONS,normalizeIcon,OVERRIDE_GROUPS,sanitizeValue,sanitizeSelector,COLOR_FIELDS,LAYOUT_FIELDS,SHADOWS,FONTS,LAYOUT_PRESETS,BUILTIN_STYLE_LAYOUTS,normalizeScheme,normalizeStyle,validateSchemes,validateStyles,schemeCss,styleCss} from '/lib.mjs';
 const $=id=>document.getElementById(id),frame=$('preview');
-let builtIns=[],themes=[],saved='',current=null; // current: id of a custom theme, or 'builtin:<id>'
+// Mirrors Farscape: a theme *style* (data-theme) and a colour *scheme* (data-color-scheme) are chosen independently.
+let built={schemes:[],styles:[]},schemes=[],styles=[],pvStyle='modern',pvScheme='standard-dark',saved='';
 const json=(url,method,body)=>fetch(url,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);return d});
 const say=(t,bad)=>{const s=$('status');s.textContent=t;s.className=bad?'bad':''};
-const dirty=()=>JSON.stringify(themes)!==saved;
-const custom=()=>themes.find(t=>t.id===current);
-function swatch(t){return `<span class="sw">${['body','surface','button','accent','lane'].map(k=>`<i style="background:${t.colors[k]}"></i>`).join('')}</span>`}
-function renderList(){
- const row=(t,id,tag)=>`<button data-id="${id}" ${current===id?'aria-current="true"':''}>${swatch(t)}<span>${t.label}${tag}</span></button>`;
- $('list').innerHTML=themes.map(t=>row(t,t.id,'')).join('')||'<p class="note">No custom themes yet — click New theme.</p>';
- $('builtList').innerHTML=builtIns.map(t=>row(t,'builtin:'+t.id,'')).join('');
- if(current?.startsWith('builtin:'))$('builtWrap').open=true;
- for(const b of document.querySelectorAll('#list button,#builtList button'))b.onclick=()=>{current=b.dataset.id;renderAll()};
+const state=()=>JSON.stringify({schemes,styles});
+const dirty=()=>state()!==saved;
+const customScheme=()=>schemes.find(t=>t.id===pvScheme),activeStyle=()=>styles.find(t=>t.id===pvStyle),custom=activeStyle;
+const swatch=t=>`<span class="sw">${['body','surface','button','accent','lane'].map(k=>`<i style="background:${t.colors[k]}"></i>`).join('')}</span>`;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function listHtml(kind){
+ const customs=kind==='scheme'?schemes:styles,builtins=kind==='scheme'?built.schemes:built.styles,cur=kind==='scheme'?pvScheme:pvStyle;
+ const row=(t,tag)=>`<button data-kind="${kind}" data-id="${t.id}" ${cur===t.id?'aria-current="true"':''}>${kind==='scheme'?swatch(t):''}<span>${esc(t.label)}${tag}</span></button>`;
+ return (customs.map(t=>row(t,'')).join('')||'<p class="note">None yet.</p>')+`<details ${builtins.some(t=>t.id===cur)?'open':''}><summary class="note" style="cursor:pointer;margin-top:4px">Built-in ${kind==='scheme'?'colour schemes':'styles'}</summary>${builtins.map(t=>row(t,'')).join('')}</details>`;
 }
-function renderEditor(){
- const t=custom();$('editor').hidden=!t;$('readonly').hidden=!!t;$('del').disabled=!t;
+function renderLists(){
+ for(const kind of ['scheme','style']){
+  const box=$(kind+'List');box.innerHTML=listHtml(kind);
+  for(const b of box.querySelectorAll('button'))b.onclick=()=>{if(kind==='scheme')pvScheme=b.dataset.id;else pvStyle=b.dataset.id;renderAll()};
+ }
+ const opts=(b,c,sel)=>`<optgroup label="Built-in">${b.map(t=>`<option value="${t.id}">${esc(t.label)}</option>`).join('')}</optgroup>`+(c.length?`<optgroup label="Custom">${c.map(t=>`<option value="${t.id}">${esc(t.label)}</option>`).join('')}</optgroup>`:'');
+ $('pvStyle').innerHTML=opts(built.styles,styles);$('pvStyle').value=pvStyle;
+ $('pvScheme').innerHTML=opts(built.schemes,schemes);$('pvScheme').value=pvScheme;
+}
+$('pvStyle').onchange=()=>{pvStyle=$('pvStyle').value;renderAll()};$('pvScheme').onchange=()=>{pvScheme=$('pvScheme').value;renderAll()};
+function renderSchemeEditor(){
+ const t=customScheme();$('schemeEditor').hidden=!t;$('delScheme').disabled=!t;
  if(!t)return;
- $('label').value=t.label;$('scheme').value=t.scheme;$('idNote').textContent='id: '+t.id;
+ $('schemeLabel').value=t.label;$('schemeMode').value=t.mode;
  $('colors').innerHTML=COLOR_FIELDS.map(([k,l,h])=>`<label><input type="color" data-c="${k}" value="${t.colors[k]}"><span>${l}<small>${h}</small></span></label>`).join('');
  for(const i of $('colors').querySelectorAll('input'))i.oninput=()=>{t.colors[i.dataset.c]=i.value;changed()};
+}
+function renderStyleEditor(){
+ const t=activeStyle();$('styleEditor').hidden=!t;$('delStyle').disabled=!t;
+ if(!t)return;
+ $('styleLabel').value=t.label;
  $('sliders').innerHTML=Object.entries(LAYOUT_FIELDS).map(([k,s])=>`<div class="slider"><label for="s-${k}">${s.label}</label><output id="o-${k}">${t.layout[k]}${s.unit}</output><input id="s-${k}" type="range" data-l="${k}" min="${s.min}" max="${s.max}" step="${s.step}" value="${t.layout[k]}"></div>`).join('');
  for(const i of $('sliders').querySelectorAll('input'))i.oninput=()=>{t.layout[i.dataset.l]=+i.value;$('o-'+i.dataset.l).textContent=i.value+LAYOUT_FIELDS[i.dataset.l].unit;syncPreset(t);changed()};
  for(const [id,map] of [['buttonShadow',SHADOWS],['font',FONTS],['headingFont',FONTS]]){const s=$(id);s.innerHTML=Object.entries(map).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('');s.value=t.layout[id];s.onchange=()=>{t.layout[id]=s.value;changed()}}
  syncPreset(t);
 }
 function syncPreset(t){const m=Object.entries(LAYOUT_PRESETS).find(([,p])=>Object.entries(p).every(([k,v])=>t.layout[k]===v));$('preset').value=m?m[0]:''}
-function renderAll(){renderList();renderEditor();paint();if(typeof renderEdits==='function')renderEdits()}
+function renderAll(){renderLists();renderSchemeEditor();renderStyleEditor();$('readonly').hidden=!!(customScheme()||activeStyle());paint();if(typeof renderEdits==='function')renderEdits()}
+
 function changed(){
- const snap=JSON.stringify(themes);if(hist[hist.length-1]!==snap){if(hist.length>1&&Date.now()-lastPush<500)hist[hist.length-1]=snap;else hist.push(snap);lastPush=Date.now()}
- renderList();paint();$('save').disabled=!dirty();say(dirty()?'Unsaved changes':'')}
+ const snap=state();if(hist[hist.length-1]!==snap){if(hist.length>1&&Date.now()-lastPush<500)hist[hist.length-1]=snap;else hist.push(snap);lastPush=Date.now()}
+ renderLists();paint();$('save').disabled=!dirty();say(dirty()?'Unsaved changes':'')}
+const allCss=()=>schemes.map(schemeCss).join('\n')+'\n'+styles.map(styleCss).join('\n');
 function paint(){
  const doc=frame.contentDocument;if(!doc?.documentElement)return;
- const t=custom();
- if(t){let s=doc.getElementById('theme-editor-live');if(s)s.textContent=themeCss(t);doc.documentElement.dataset.theme=t.id}
- else if(current?.startsWith('builtin:')){const s=doc.getElementById('theme-editor-live');if(s)s.textContent='';doc.documentElement.dataset.theme=current.slice(8)}
+ const s=doc.getElementById('theme-editor-live');if(s)s.textContent=allCss();
+ doc.documentElement.dataset.theme=pvStyle;doc.documentElement.dataset.colorScheme=pvScheme;
 }
-$('label').oninput=()=>{const t=custom();t.label=$('label').value;changed()};
-$('scheme').onchange=()=>{const t=custom();t.scheme=$('scheme').value;changed()};
-$('preset').onchange=()=>{const t=custom(),p=LAYOUT_PRESETS[$('preset').value];if(p){Object.assign(t.layout,p);renderEditor();changed()}};
-$('from').onchange=()=>{};
-$('copyFrom').onclick=()=>{const t=custom(),b=builtIns.find(x=>x.id===$('from').value);if(!t||!b)return;t.colors={...b.colors};t.scheme=b.scheme;renderEditor();changed()};
-function add(base,label){
- const t=normalizeTheme({label,scheme:base?.scheme,colors:base?.colors,layout:base?.layout});
- let id=t.id,n=2;while(themes.some(x=>x.id===id))id=`${t.id}-${n++}`;t.id=id;themes.push(t);current=id;renderAll();changed();
-}
-$('new').onclick=()=>add(null,'My theme');
-$('dup').onclick=()=>{const t=custom()??builtIns.find(b=>'builtin:'+b.id===current);if(t)add(t,t.label+' copy')};
-$('del').onclick=()=>{const t=custom();if(!t||!confirm(`Delete “${t.label}”?`))return;themes=themes.filter(x=>x!==t);current=themes[0]?.id??('builtin:'+builtIns[0].id);renderAll();changed()};
-$('save').onclick=async()=>{try{const r=await json('/_/themes','PUT',{themes:themes.map(t=>({id:t.id,label:t.label,scheme:t.scheme,css:themeCss(t),model:t}))});themes=r.themes.map(t=>t.model);saved=JSON.stringify(themes);if(!custom())current=themes[0]?.id??current;renderAll();$('save').disabled=true;say('Saved. In Farscape, refresh the page and pick it under Settings → Display.')}catch(e){say(e.message,1)}};
-$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({themes:themes.map(t=>({id:t.id,label:t.label,scheme:t.scheme,css:themeCss(t),model:t}))},null,2)],{type:'application/json'}));a.download='farscape-themes.json';a.click();URL.revokeObjectURL(a.href)};
+$('schemeLabel').oninput=()=>{customScheme().label=$('schemeLabel').value;changed()};
+$('styleLabel').oninput=()=>{activeStyle().label=$('styleLabel').value;changed()};
+$('schemeMode').onchange=()=>{const t=customScheme(),old=t.id;t.mode=$('schemeMode').value;const next=normalizeScheme(t).id;let id=next,n=2;while(schemes.some(x=>x!==t&&x.id===id))id=next.replace(/-(dark|light)$/,`-${n++}-$1`);t.id=id;if(pvScheme===old)pvScheme=id;renderAll();changed()};
+$('preset').onchange=()=>{const t=activeStyle(),p=LAYOUT_PRESETS[$('preset').value];if(p){Object.assign(t.layout,p);renderStyleEditor();changed()}};
+$('copyFrom').onclick=()=>{const t=customScheme(),b=built.schemes.find(x=>x.id===$('from').value);if(!t||!b)return;t.colors={...b.colors};renderSchemeEditor();changed()};
+const uniq=(list,id,mk)=>{let out=id,n=2;while(list.some(x=>x.id===out))out=mk(n++);return out};
+function addScheme(base,label){const t=normalizeScheme({label,mode:base?.mode,colors:base?.colors});t.id=uniq(schemes,t.id,n=>t.id.replace(/-(dark|light)$/,`-${n}-$1`));schemes.push(t);pvScheme=t.id;renderAll();changed()}
+function addStyle(base,label){const t=normalizeStyle({label,layout:{...base?.layout},overrides:base?.overrides?JSON.parse(JSON.stringify(base.overrides)):[]});t.id=uniq(styles,t.id,n=>`${t.id}-${n}`);styles.push(t);pvStyle=t.id;renderAll();changed()}
+$('newScheme').onclick=()=>addScheme(null,'My colours');
+$('dupScheme').onclick=()=>{const b=customScheme()??built.schemes.find(x=>x.id===pvScheme);if(b)addScheme(b,b.label+' copy')};
+$('newStyle').onclick=()=>addStyle(null,'My style');
+$('dupStyle').onclick=()=>{const b=activeStyle()??built.styles.find(x=>x.id===pvStyle);if(b)addStyle(b,b.label+' copy')};
+$('delScheme').onclick=()=>{const t=customScheme();if(!t||!confirm(`Delete “${t.label}”?`))return;schemes=schemes.filter(x=>x!==t);pvScheme='standard-dark';renderAll();changed()};
+$('delStyle').onclick=()=>{const t=activeStyle();if(!t||!confirm(`Delete “${t.label}”?`))return;styles=styles.filter(x=>x!==t);pvStyle='modern';renderAll();changed()};
+const pack=()=>({schemes:schemes.map(t=>({id:t.id,label:t.label,mode:t.mode,css:schemeCss(t),model:t})),styles:styles.map(t=>({id:t.id,label:t.label,css:styleCss(t),model:t}))});
+const load=p=>{schemes=validateSchemes((p.schemes??[]).map(t=>t.model??t));styles=validateStyles((p.styles??[]).map(t=>t.model??t))};
+$('save').onclick=async()=>{try{const r=await json('/_/themes','PUT',pack());load(r);saved=state();if(!customScheme()&&!built.schemes.some(x=>x.id===pvScheme))pvScheme='standard-dark';if(!activeStyle()&&!built.styles.some(x=>x.id===pvStyle))pvStyle='modern';renderAll();$('save').disabled=true;say('Saved. In Farscape, refresh the page and pick them under Settings → Display.')}catch(e){say(e.message,1)}};
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(pack(),null,2)],{type:'application/json'}));a.download='farscape-themes.json';a.click();URL.revokeObjectURL(a.href)};
 $('import').onclick=()=>$('importFile').click();
-$('importFile').onchange=async()=>{const f=$('importFile').files[0];$('importFile').value='';if(!f)return;try{const list=JSON.parse(await f.text()).themes;if(!Array.isArray(list))throw Error('No themes found in that file');
- let n=0;for(const raw of list.slice(0,64)){const t=normalizeTheme(raw);let id=t.id,k=2;while(themes.some(x=>x.id===id))id=`${t.id}-${k++}`;t.id=id;themes.push(t);n++}
- current=themes.at(-1)?.id??current;renderAll();changed();say(`Imported ${n} theme(s) — click Save to keep them`)}catch(e){say('Import failed: '+e.message,1)}};
+$('importFile').onchange=async()=>{const f=$('importFile').files[0];$('importFile').value='';if(!f)return;try{
+ const p=JSON.parse(await f.text());if(!Array.isArray(p.schemes)&&!Array.isArray(p.styles))throw Error('No themes found in that file');
+ let n=0;for(const raw of (p.schemes??[]).slice(0,64)){const t=normalizeScheme(raw.model??raw);t.id=uniq(schemes,t.id,k=>t.id.replace(/-(dark|light)$/,`-${k}-$1`));schemes.push(t);pvScheme=t.id;n++}
+ for(const raw of (p.styles??[]).slice(0,64)){const t=normalizeStyle(raw.model??raw);t.id=uniq(styles,t.id,k=>`${t.id}-${k}`);styles.push(t);pvStyle=t.id;n++}
+ renderAll();changed();say(`Imported ${n} item(s) — click Save to keep them`)}catch(e){say('Import failed: '+e.message,1)}};
 $('reload').onclick=()=>frame.contentWindow.location.reload();
 for(const b of document.querySelectorAll('[data-w]'))b.onclick=()=>{frame.style.width=b.dataset.w};
 $('preset').innerHTML+=Object.keys(LAYOUT_PRESETS).map(k=>`<option value="${k}">${k[0].toUpperCase()+k.slice(1)}</option>`).join('');
@@ -167,7 +194,6 @@ function candidates(el){
  if(!out.length)add(el.localName);
  return out;
 }
-const custom$=()=>custom();
 function rule(selector,media,create){const t=custom();let r=t.overrides.find(r=>r.selector===selector&&r.media===media);if(!r&&create){r={selector,media,props:{}};t.overrides.push(r)}return r}
 function setProp(selector,media,p,v){const t=custom(),r=rule(selector,media,true);if(v==='')delete r.props[p];else r.props[p]=v;if(!Object.keys(r.props).length&&!r.icon)t.overrides=t.overrides.filter(x=>x!==r);changed()}
 function setIcon(icon){const t=custom(),r=rule(sel.selector,sel.media,true);if(icon)r.icon=icon;else delete r.icon;if(!Object.keys(r.props).length&&!r.icon)t.overrides=t.overrides.filter(x=>x!==r);changed();renderIcons()}
@@ -183,7 +209,7 @@ function renderIcons(){
  $('iconBox').toggleAttribute('data-set',!!cur);
 }
 function pick(el){
- if(!custom()){say('Built-in themes are read-only — Duplicate one to edit it.',1);return}
+ if(!activeStyle()){say('Element edits are saved into a custom theme style. Pick or create one under Theme styles first (built-in styles are read-only).',1);return}
  if(!el||el===idoc().documentElement)return;
  const cands=candidates(el);sel={el,exact:exactPath(el),cands,selector:cands[0].sel,media:'all'};
  showTab('el');renderInspector();
@@ -308,11 +334,12 @@ function place(div,el,label){
  requestAnimationFrame(loop);
 })();
 // --- undo
-function undo(){if(hist.length<2){say('Nothing to undo');return}hist.pop();themes=JSON.parse(hist[hist.length-1]);if(!themes.some(t=>t.id===current)&&!current?.startsWith('builtin:'))current=themes[0]?.id;renderAll();renderInspector();$('save').disabled=!dirty();say('Undone')}
+function undo(){if(hist.length<2){say('Nothing to undo');return}hist.pop();const p=JSON.parse(hist[hist.length-1]);schemes=p.schemes;styles=p.styles;if(!customScheme()&&!built.schemes.some(x=>x.id===pvScheme))pvScheme='standard-dark';if(!activeStyle()&&!built.styles.some(x=>x.id===pvStyle))pvStyle='modern';renderAll();renderInspector();$('save').disabled=!dirty();say('Undone')}
 $('undo').onclick=undo;
 
-const data=await json('/_/themes');builtIns=parseBuiltIns(await (await fetch('/preview/')).text());themes=data.themes.map(t=>normalizeTheme(t.model??t));saved=JSON.stringify(themes);$('where').textContent=data.path;
-$('from').innerHTML=builtIns.map(b=>`<option value="${b.id}">${b.label}</option>`).join('');
-current=themes[0]?.id??('builtin:'+builtIns[0].id);$('save').disabled=true;hist=[JSON.stringify(themes)];renderAll();attach();setInterval(()=>{attach();paint()},700);
+const data=await json('/_/themes');built=parseBuiltIns(await (await fetch('/preview/')).text());load(data);saved=state();$('where').textContent=data.path;
+$('from').innerHTML=built.schemes.map(b=>`<option value="${b.id}">${esc(b.label)}</option>`).join('');
+if(schemes[0])pvScheme=schemes[0].id;if(styles[0])pvStyle=styles[0].id;
+$('save').disabled=true;hist=[state()];renderAll();attach();setInterval(()=>{attach();paint()},700);
 </script>
 </html>
