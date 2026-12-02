@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
-for(const theme of ['studio80','studio80-light']) {
- test(`${theme} console theme can be selected and restored`,()=>{
-  assert.match(html,new RegExp(`<option value="${theme}">`));
-  assert.ok(app.includes(`'${theme}'`));
-  assert.ok(html.includes(`html[data-theme="${theme}"]`));
+for(const scheme of ['standard-light','aurora-light','field-light','amber-light']) {
+ test(`${scheme} is available independently of the studio structure`,()=>{
+  assert.match(html,new RegExp(`<option value="${scheme}">`));
+  assert.match(app,new RegExp(`'${scheme}'`));
  });
 }
 test('mixer fader remains visible in forced colors',()=>{

@@ -71,10 +71,35 @@ let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0, playbackRulerF
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
-let themeChoice='modern';
-try { themeChoice=localStorage.getItem('themeChoice'); } catch {}
-if(!['modern','modern-light','original','original-light','logic','logic-light','mixer','aurora','aurora-light','field','field-light','amber','amber-light','studio80','studio80-light'].includes(themeChoice)) themeChoice='modern';
-document.documentElement.dataset.theme=themeChoice;
+const appearanceThemes=['modern','original','logic','mixer','studio80'];
+const colorSchemes=['standard-dark','standard-light','aurora-dark','aurora-light','field-dark','field-light','amber-dark','amber-light'];
+function legacyAppearance(choice) {
+  const paired={
+    'modern':['modern','standard-dark'],'modern-light':['modern','standard-light'],
+    'original':['original','standard-dark'],'original-light':['original','standard-light'],
+    'logic':['logic','standard-dark'],'logic-light':['logic','standard-light'],
+    'mixer':['mixer','standard-dark'],'studio80':['studio80','standard-dark'],'studio80-light':['studio80','standard-light'],
+    'aurora':['modern','aurora-dark'],'aurora-light':['modern','aurora-light'],
+    'field':['modern','field-dark'],'field-light':['modern','field-light'],
+    'amber':['modern','amber-dark'],'amber-light':['modern','amber-light']
+  };
+  const pair=paired[choice] || ['modern','standard-dark'];
+  return {theme:pair[0],scheme:pair[1]};
+}
+function storedAppearance(savedTheme,savedScheme,legacyChoice) {
+  const legacy=legacyAppearance(legacyChoice);
+  return {theme:appearanceThemes.includes(savedTheme)?savedTheme:legacy.theme,scheme:colorSchemes.includes(savedScheme)?savedScheme:legacy.scheme};
+}
+let themeStyle='modern', colorScheme='standard-dark';
+try {
+  const saved=storedAppearance(localStorage.getItem('themeStyle'),localStorage.getItem('colorScheme'),localStorage.getItem('themeChoice'));
+  themeStyle=saved.theme;colorScheme=saved.scheme;
+} catch {}
+function applyAppearance(theme=themeStyle,scheme=colorScheme) {
+  document.documentElement.dataset.theme=theme;
+  document.documentElement.dataset.colorScheme=scheme;
+}
+applyAppearance();
 let timeFormat='24';
 try { if(localStorage.getItem('timeFormat')==='12') timeFormat='12'; } catch {}
 let clockLayout='seconds';
@@ -1233,8 +1258,10 @@ function selectSettingsPage(page) {
   for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.setAttribute('aria-pressed',String(tab.dataset.settingsTab===page));
 }
 for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onclick=()=>selectSettingsPage(tab.dataset.settingsTab);
-$('themeChoice').value=themeChoice;
-$('themeChoice').onchange=()=>{ themeChoice=$('themeChoice').value; document.documentElement.dataset.theme=themeChoice; try{localStorage.setItem('themeChoice',themeChoice);}catch{} };
+$('themeStyle').value=themeStyle;
+$('colorScheme').value=colorScheme;
+$('themeStyle').onchange=()=>{themeStyle=$('themeStyle').value;applyAppearance();try{localStorage.setItem('themeStyle',themeStyle);}catch{}};
+$('colorScheme').onchange=()=>{colorScheme=$('colorScheme').value;applyAppearance();try{localStorage.setItem('colorScheme',colorScheme);}catch{}};
 for(const [id,attribute] of [['messageOutlines','messageOutlines'],['buttonOutlines','buttonOutlines']]) {
   let enabled=true;
   try { enabled=localStorage.getItem(id)!=='off'; } catch {}
