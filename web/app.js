@@ -633,6 +633,7 @@ function timeline() {
     }
     lane.style.setProperty('--track-clip-height',`${Math.max(44,Math.min(150,rowHeight-18-Math.max(0,stackEnds.length-1)*8))}px`);
     const stackHeights=[],stackClips=[];
+    const clipFragment=document.createDocumentFragment();
     for(const {message:m,x,stack} of placed) {
       const b=element('button','','clip');
       renderTimelineClipContent(b,m);
@@ -661,9 +662,12 @@ function timeline() {
         b.style.zIndex='10000';
         inspect([m],m);
       };
-      lane.append(b);
-      stackHeights[stack]=Math.max(stackHeights[stack]||0,b.offsetHeight);
+      clipFragment.append(b);
       (stackClips[stack] ||= []).push(b);
+    }
+    lane.append(clipFragment);
+    for(let stack=0;stack<stackClips.length;stack++) {
+      for(const clip of stackClips[stack]||[]) stackHeights[stack]=Math.max(stackHeights[stack]||0,clip.offsetHeight);
     }
     let stackTop=9, spacingScale=1;
     for(const height of stackHeights) {
@@ -704,18 +708,20 @@ function updateLiveFrame() {
   const board=$('board');
   const ruler=board.querySelector('.row:first-child .lane');
   if(ruler) syncRulerTicks(ruler);
-  for(const lane of board.querySelectorAll('.lane')) {
-    const width=lane.clientWidth;
+  const measuredLanes=[...board.querySelectorAll('.lane')].map(lane=>({
+    lane,width:lane.clientWidth,clips:[...lane.querySelectorAll('.clip')].map(clip=>({clip,width:clip.offsetWidth}))
+  }));
+  for(const {lane,width,clips} of measuredLanes) {
     lane.style.setProperty('--live-marker-right',`${Math.max(0,(1-liveMarkerFraction)*width)}px`);
-    for(const clip of lane.querySelectorAll('.clip')) {
-      const visible=clip.messages.filter(m=>m[1]>=start-clip.offsetWidth/width*span && m[1]<now);
-      clip.hidden=!visible.length;
+    for(const {clip,width:clipWidth} of clips) {
+      const visible=clip.messages.filter(m=>m[1]>=start-clipWidth/width*span && m[1]<now);
+      if(clip.hidden===!!visible.length) clip.hidden=!visible.length;
       clip.visibleMessages=visible;
       if(!visible.length) continue;
       const message=visible[0],x=(message[1]-start)/span*width;
       clip.style.left=`${x}px`;
       if(clip.renderedMessage!==message) renderTimelineClipContent(clip,message);
-      clip.title=message[3];
+      if(clip.title!==message[3]) clip.title=message[3];
     }
   }
   if(clockLayout==='milliseconds') updateTimeReadout(now);
@@ -974,8 +980,8 @@ async function refresh() {
     byteLimit=state.limit;
     $('radioSettings').hidden=!radioReady;
     $('deviceSettings').hidden=!radioReady;
-    for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.disabled=!radioReady && tab.dataset.settingsTab!=='connection';
-    if(!radioReady) selectSettingsPage('connection');
+    for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.disabled=!radioReady && hardwareSettingsPage(tab.dataset.settingsTab);
+    if(!radioReady && hardwareSettingsPage($('radio').dataset.page)) selectSettingsPage('connection');
     if (state.radio) {
       const r=state.radio;
       $('rf').textContent=`${r.frequency/1000} MHz · ${r.bandwidth/1000} kHz · SF${r.sf} · CR ${r.cr} · ${r.power} dBm`;
@@ -1018,8 +1024,9 @@ function transport() {
   $('endpointLabel').hidden=type!=='tcp'; $('devices').hidden=type==='tcp'; $('pinLabel').hidden=$('scan').hidden=type!=='ble';
   if (type!=='tcp') devices().catch(()=>{});
 }
+function hardwareSettingsPage(page) { return ['radio','device','advanced'].includes(page); }
 function selectSettingsPage(page) {
-  if(page!=='connection' && !radioReady) page='connection';
+  if(hardwareSettingsPage(page) && !radioReady) page='connection';
   $('radio').dataset.page=page;
   for(const section of $('radio').querySelectorAll('[data-settings-page]')) section.hidden=section.dataset.settingsPage!==page;
   for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.setAttribute('aria-pressed',String(tab.dataset.settingsTab===page));
@@ -1027,6 +1034,13 @@ function selectSettingsPage(page) {
 for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onclick=()=>selectSettingsPage(tab.dataset.settingsTab);
 $('themeChoice').value=themeChoice;
 $('themeChoice').onchange=()=>{ themeChoice=$('themeChoice').value; localStorage.setItem('themeChoice',themeChoice); document.documentElement.dataset.theme=themeChoice; };
+for(const [id,attribute] of [['messageOutlines','messageOutlines'],['buttonOutlines','buttonOutlines']]) {
+  let enabled=true;
+  try { enabled=localStorage.getItem(id)!=='off'; } catch {}
+  $(id).checked=enabled;document.documentElement.dataset[attribute]=enabled?'on':'off';
+}
+$('messageOutlines').onchange=()=>{const value=$('messageOutlines').checked?'on':'off';document.documentElement.dataset.messageOutlines=value;try{localStorage.setItem('messageOutlines',value);}catch{}};
+$('buttonOutlines').onchange=()=>{const value=$('buttonOutlines').checked?'on':'off';document.documentElement.dataset.buttonOutlines=value;try{localStorage.setItem('buttonOutlines',value);}catch{}};
 $('timeFormat').value=timeFormat;
 $('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; localStorage.setItem('timeFormat',timeFormat); updateSystemClock(); if(mode==='chat') chat(); else timeline(); };
 $('transport').onchange=transport;
