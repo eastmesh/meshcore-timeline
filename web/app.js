@@ -6,11 +6,19 @@ const TRACK_COLOR_STORAGE = 'meshcore.timeline.track-colors.v1';
 const HIDDEN_TRACKS_STORAGE = 'meshcore.timeline.hidden-tracks.v1';
 const TRACK_ORDER_STORAGE = 'meshcore.timeline.track-order.v1';
 const TRACK_HEIGHT_STORAGE = 'meshcore.timeline.track-height.v1';
+const TRACK_HEIGHT_LINES_STORAGE = 'meshcore.timeline.track-height-lines.v2';
+function legacyTrackHeightLines(scale) {
+  if(!Number.isFinite(scale) || scale<.5 || scale>3) return 5;
+  return scale===.5 ? 1 : Math.max(1,Math.min(15,Math.round(scale*5)));
+}
+function trackHeightForLines(lines,mobile) {
+  return lines*(mobile?44:32);
+}
 const ADDED_TRACKS_STORAGE = 'meshcore.timeline.added-tracks.v1';
 let addedTimelineTracks=new Set();
 try { const saved=JSON.parse(localStorage.getItem(ADDED_TRACKS_STORAGE)||'[]'); if(Array.isArray(saved)) addedTimelineTracks=new Set(saved.filter(k=>typeof k==='string' && /^(channel|dm|room):[0-9]+$/.test(k))); } catch {}
 let trackColorOverrides = {}, hiddenTracks = new Set(), trackOrder=[], showAllOverride=false;
-let trackHeightScale=1, focusedTrackKey=null, lastTrackTap=null;
+let trackHeightLines=5, focusedTrackKey=null, lastTrackTap=null, lastTrackMobile=null;
 function toggleTrackFocus(key) {
   focusedTrackKey=focusedTrackKey === key ? null : key;
   $('exitTrackFocus').hidden=!focusedTrackKey;
@@ -30,8 +38,12 @@ try {
   if(Array.isArray(saved)) trackOrder=[...new Set(saved.filter(key=>typeof key==='string' && /^(channel|dm|room):[0-9]+$/.test(key)))];
 } catch {}
 try {
-  const saved=Number(localStorage.getItem(TRACK_HEIGHT_STORAGE));
-  if(Number.isFinite(saved) && saved>=0.5 && saved<=3) trackHeightScale=saved;
+  const saved=localStorage.getItem(TRACK_HEIGHT_LINES_STORAGE);
+  if(saved!==null && /^\d+$/.test(saved)) trackHeightLines=Math.max(1,Math.min(15,Number(saved)));
+  else {
+    const legacy=localStorage.getItem(TRACK_HEIGHT_STORAGE);
+    if(legacy!==null) trackHeightLines=legacyTrackHeightLines(Number(legacy));
+  }
 } catch {}
 function trackKey(kind,id) { return `${kind}:${id}`; }
 function trackColor(kind,id) {
@@ -177,11 +189,19 @@ function moveVisibleTrack(key,direction) {
   $('board').querySelector(`.row[data-track-key="${key}"] .track-reorder`)?.focus({preventScroll:true});
   return true;
 }
-function setTrackHeight(scale,persist=true) {
-  trackHeightScale=Math.max(.5,Math.min(3,Math.round(scale*4)/4));
-  if(persist) try { localStorage.setItem(TRACK_HEIGHT_STORAGE,String(trackHeightScale)); } catch {}
-  $('trackHeightLevel').textContent=`${trackHeightScale.toFixed(trackHeightScale%1?2:0)}×`;
-  $('trackHeightLevel').title=`Track height ${trackHeightScale}×; time scale unchanged`;
+function updateTrackHeightLabel() {
+  const label=`${trackHeightLines} ${trackHeightLines===1?'line':'lines'}`;
+  $('trackHeightLevel').textContent=label;
+  $('trackHeightLevel').title=`Track height ${label}; time scale unchanged`;
+  $('trackHeightLevel').setAttribute('aria-label',`Track height: ${label}`);
+  $('heightOut').disabled=trackHeightLines<=1;
+  $('heightIn').disabled=trackHeightLines>=15;
+}
+function setTrackHeight(lines,persist=true) {
+  if(!Number.isFinite(lines)) return;
+  trackHeightLines=Math.max(1,Math.min(15,Math.round(lines)));
+  if(persist) try { localStorage.setItem(TRACK_HEIGHT_LINES_STORAGE,String(trackHeightLines)); } catch {}
+  updateTrackHeightLabel();
   timeline();
 }
 function hideTrack(kind,id) {
@@ -611,7 +631,9 @@ function revealLiveMarker(board,ruler) {
 }
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
-  board.classList.toggle('compact-tracks', trackHeightScale === .5 && !focusedTrackKey);
+  const mobileTracks=window.matchMedia('(max-width:580px)').matches;
+  lastTrackMobile=mobileTracks;
+  board.classList.toggle('compact-tracks', trackHeightLines === 1 && !focusedTrackKey);
   const oldPositions=new Map([...board.querySelectorAll('.clip[data-timeline-key],.tick[data-timeline-key]')].map(el=>[el.dataset.timelineKey,el.offsetLeft]));
   const previousStart=start, previousSpan=span, hadTimeline=!!board.querySelector('.row[data-track-key]');
   const animateFollow=followLive && !liveTrack;
@@ -702,8 +724,8 @@ function timeline() {
   }
   tracks.forEach(({name,id:i,kind}) => {
     const lane=row(name,i,kind);
-    const compactTrackHeight=window.matchMedia('(max-width:580px)').matches?44:32;
-    const rowHeight=focusedTrackKey ? Math.max(80,board.clientHeight-(board.querySelector('.row:first-child')?.offsetHeight||40)-2) : trackHeightScale === .5 ? compactTrackHeight : 160*trackHeightScale;
+    const rowHeight=focusedTrackKey ? Math.max(80,board.clientHeight-(board.querySelector('.row:first-child')?.offsetHeight||40)-2) : trackHeightForLines(trackHeightLines,mobileTracks);
+    const clipInset=trackHeightLines===1 && !focusedTrackKey ? 0 : 3;
     lane.parentElement.style.height=`${rowHeight}px`;
     lane.parentElement.style.minHeight=`${rowHeight}px`;
     lane.style.setProperty('--track-row-height',`${rowHeight}px`);
@@ -720,7 +742,8 @@ function timeline() {
       if(stack<0){stack=stackEnds.length;stackEnds.push(item.right);}else stackEnds[stack]=item.right;
       item.stack=stack;
     }
-    lane.style.setProperty('--track-clip-height',`${Math.max(44,Math.min(150,rowHeight-18-Math.max(0,stackEnds.length-1)*8))}px`);
+    const lineHeightLimit=rowHeight-2*clipInset;
+    lane.style.setProperty('--track-clip-height',`${Math.max(1,lineHeightLimit-Math.max(0,stackEnds.length-1)*8)}px`);
     const stackHeights=[],stackClips=[];
     const clipFragment=document.createDocumentFragment();
     for(const {message:m,x,stack} of placed) {
@@ -735,7 +758,7 @@ function timeline() {
         b.style.setProperty('--bubble-color',`hsl(${hue} 65% 50%)`);
       }
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
-      b.style.top='9px';b.style.zIndex=String(m===selected?10000:20+stack);
+      b.style.top=`${clipInset}px`;b.style.zIndex=String(m===selected?10000:20+stack);
       b.messages=[m];b.visibleMessages=[m];
       b.dataset.timelineKey=`${i}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
       b.dataset.stack=String(stack);
@@ -758,15 +781,15 @@ function timeline() {
     for(let stack=0;stack<stackClips.length;stack++) {
       for(const clip of stackClips[stack]||[]) stackHeights[stack]=Math.max(stackHeights[stack]||0,clip.offsetHeight);
     }
-    let stackTop=9, spacingScale=1;
+    let stackTop=clipInset, spacingScale=1;
     for(const height of stackHeights) {
-      const offset=stackTop-9;
-      if(offset>0) spacingScale=Math.min(spacingScale,Math.max(0,(rowHeight-18-height)/offset));
+      const offset=stackTop-clipInset;
+      if(offset>0) spacingScale=Math.min(spacingScale,Math.max(0,(rowHeight-2*clipInset-height)/offset));
       stackTop+=height+8;
     }
-    stackTop=9;
+    stackTop=clipInset;
     for(let stack=0;stack<stackHeights.length;stack++) {
-      for(const clip of stackClips[stack]||[]) clip.style.top=`${9+(stackTop-9)*spacingScale}px`;
+      for(const clip of stackClips[stack]||[]) clip.style.top=`${clipInset+(stackTop-clipInset)*spacingScale}px`;
       stackTop+=stackHeights[stack]+8;
     }
   });
@@ -781,8 +804,7 @@ function timeline() {
   updatePlaybackMarkers();
   syncPlaybackControls();
   updateZoomLevel();
-  $('trackHeightLevel').textContent=`${trackHeightScale.toFixed(trackHeightScale%1?2:0)}×`;
-  $('trackHeightLevel').title=`Track height ${trackHeightScale}×; time scale unchanged`;
+  updateTrackHeightLabel();
   updateTrackVisibilityControls();
   if(liveTrack) scheduleLiveFrame();
   else schedulePlaybackRulerFrame();
@@ -927,9 +949,9 @@ $('controls').onclick = e => {
   if (op) timeline();
 };
 $('trackSearch').oninput = () => {invalidatePlaybackQueue();timeline();};
-$('heightIn').onclick=()=>setTrackHeight(trackHeightScale+.25);
-$('heightOut').onclick=()=>setTrackHeight(trackHeightScale-.25);
-$('heightReset').onclick=()=>setTrackHeight(1);
+$('heightIn').onclick=()=>setTrackHeight(trackHeightLines+1);
+$('heightOut').onclick=()=>setTrackHeight(trackHeightLines-1);
+$('heightReset').onclick=()=>setTrackHeight(5);
 const board = $('board');
 board.addEventListener('scroll',()=>{if(!liveTrack && !Number.isFinite(playheadTime)) updateTimeReadout();},{passive:true});
 function panTimelinePixels(deltaPixels,width) {
@@ -942,7 +964,7 @@ board.addEventListener('wheel', e => {
   const lane=e.target.closest('.lane');
   if(e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.deltaY && Math.abs(e.deltaY)>=Math.abs(e.deltaX)) {
     e.preventDefault();
-    setTrackHeight(trackHeightScale+(e.deltaY<0?.25:-.25));
+    setTrackHeight(trackHeightLines+(e.deltaY<0?1:-1));
     return;
   }
   if(!lane) return;
@@ -1040,7 +1062,7 @@ function endDrag(e) {
 for (const type of ['pointerup','pointercancel','lostpointercapture']) board.addEventListener(type,endDrag);
 $('exitTrackFocus').onclick=()=>{if(focusedTrackKey) toggleTrackFocus(focusedTrackKey);};
 window.addEventListener('resize',()=>{
-  if(focusedTrackKey) timeline();
+  if(focusedTrackKey || (mode==='timeline' && window.matchMedia('(max-width:580px)').matches!==lastTrackMobile)) timeline();
   else if(mode==='timeline') {const ruler=$('board').querySelector('.row:first-child .lane');if(ruler) renderRulerTicks(ruler);}
   if(!liveTrack && !Number.isFinite(playheadTime)) updateTimeReadout();
 });
