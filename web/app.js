@@ -725,7 +725,12 @@ function timeline() {
       picker.title=`Track color: ${label}`;picker.setAttribute('aria-label',`Track color: ${label}`);
       title.onclick=()=>selectTrack(i);
       header.addEventListener('click',e=>{if(!e.target.closest('button,input')) selectTrack(i);});
-      const colorButton=element('button','🎨','track-color-button');
+      const colorButton=element('button','','track-color-button');
+      const paletteIcon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      paletteIcon.setAttribute('viewBox','0 0 24 24');paletteIcon.setAttribute('aria-hidden','true');paletteIcon.classList.add('palette-icon');
+      const palettePath=document.createElementNS('http://www.w3.org/2000/svg','path');
+      palettePath.setAttribute('d','M12 3a9 9 0 1 0 0 18h1.2a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h3.5A5.5 5.5 0 0 0 21 7.5 9 9 0 0 0 12 3Z M7.5 9h.01 M10 6.5h.01 M15 7h.01 M17 10.5h.01');
+      paletteIcon.append(palettePath);colorButton.append(paletteIcon);
       colorButton.type='button';colorButton.title=`Change track color: ${label}`;colorButton.setAttribute('aria-label',`Change track color: ${label}`);
       colorButton.onclick=e=>{e.stopPropagation();picker.click();};
       picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value,true));
@@ -840,6 +845,7 @@ function timeline() {
       b.addEventListener('pointerup',cancelLongPress);
       b.addEventListener('pointercancel',cancelLongPress);
       b.addEventListener('pointerleave',cancelLongPress);
+      b.addEventListener('dblclick',e=>{e.preventDefault();if(doubleClickEnabled){if(clickTimer)clearTimeout(clickTimer);clickTimer=0;showMessageActionsBubble(m,b);}});
       b.onclick=()=>{
         if(b.longPressTriggered){b.longPressTriggered=false;return;}
         if(!singleClickEnabled && !doubleClickEnabled) return;
@@ -965,14 +971,14 @@ $('timelineTab').onclick = () => view('timeline');
 $('collapseHeader').onclick=()=>{
   const collapsed=document.body.classList.toggle('header-collapsed');
   $('collapseHeader').setAttribute('aria-expanded',String(!collapsed));
-  $('collapseHeader').textContent=collapsed?'⌄':'⌃';
+  $('collapseHeader').textContent=collapsed?'▣':'▣';
   $('collapseHeader').title=collapsed?'Expand header':'Collapse header';
   syncCollapseControlPlacement();
 };
 $('collapseToolbar').onclick=()=>{
   const collapsed=document.body.classList.toggle('toolbar-collapsed');
   $('collapseToolbar').setAttribute('aria-expanded',String(!collapsed));
-  $('collapseToolbar').textContent=collapsed?'⌄':'⌃';
+  $('collapseToolbar').textContent=collapsed?'☷':'☷';
   $('collapseToolbar').title=collapsed?'Expand toolbar':'Collapse toolbar';
   syncCollapseControlPlacement();
 };
@@ -1140,7 +1146,7 @@ board.addEventListener('pointerdown', e => {
     drag={id:e.pointerId,x:e.clientX,start,width:lane.clientWidth,laneLeft:rect.left,channel:lane.dataset.channel,moved:false,liveMarker:true};
     board.setPointerCapture(e.pointerId);return;
   }
-  drag = {id:e.pointerId, x:e.clientX, y:e.clientY, start, width:lane.clientWidth, laneLeft:rect.left, lane, channel:lane.dataset.channel, trackKey:lane.closest('.row[data-track-key]')?.dataset.trackKey, moved:false};
+  drag = {id:e.pointerId, x:e.clientX, y:e.clientY, start, width:lane.clientWidth, laneLeft:rect.left, lane, channel:lane.dataset.channel, trackKey:lane.closest('.row[data-track-key]')?.dataset.trackKey, hasClip:!!e.target.closest('.clip'), moved:false};
   board.setPointerCapture(e.pointerId);
 });
 board.addEventListener('pointermove', e => {
@@ -1185,6 +1191,12 @@ function endDrag(e) {
   if (drag?.id !== e.pointerId) return;
   if (e.type === 'pointerup' && !drag.moved && !drag.liveMarker) {
     if(drag.channel !== undefined) {
+      if(!drag.hasClip && doubleClickEnabled) {
+        const tap={key:drag.trackKey,x:e.clientX,y:e.clientY,time:performance.now()};
+        const same=lastTrackTap && tap.key===lastTrackTap.key && tap.time-lastTrackTap.time<500 && Math.hypot(tap.x-lastTrackTap.x,tap.y-lastTrackTap.y)<20;
+        tap.count=same?lastTrackTap.count+1:1;lastTrackTap=tap.count===2?null:tap;
+        if(tap.count===2){openTimelineComposer(drag.channel);drag=undefined;return;}
+      }
       const tap={key:drag.trackKey,x:e.clientX,y:e.clientY,time:performance.now()};
       const same=lastTrackTap && tap.key && lastTrackTap.key===tap.key && tap.time-lastTrackTap.time<500 && Math.hypot(tap.x-lastTrackTap.x,tap.y-lastTrackTap.y)<20;
       tap.count=same?lastTrackTap.count+1:1;

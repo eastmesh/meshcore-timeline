@@ -5,6 +5,8 @@ const source=readFileSync(new URL('./app.js',import.meta.url),'utf8');
 test('track title selects while independent control changes color',()=>{
  assert.match(source,/title\.onclick=\(\)=>selectTrack\(i\)/);
  assert.match(source,/colorButton\.onclick=.*picker\.click\(\)/);
+ assert.match(source, /track-color-button/);
+ assert.match(source, /paletteIcon/);
  assert.match(source,/header\.addEventListener\('click'/);
 });
 test('DM and room track names have accessible type icons',()=>{

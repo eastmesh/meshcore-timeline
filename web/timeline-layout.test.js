@@ -72,7 +72,12 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /singleClickEnabled/);
   assert.match(source, /doubleClickEnabled/);
   assert.match(source, /setTimeout\([^\n]*single/);
-  assert.match(source, /openTimelineComposer/);
+  assert.match(source, /b\.addEventListener\('dblclick'/);
+  assert.match(source, /showMessageActionsBubble\(m,b\)/);
+  assert.match(source, /openTimelineComposer\(drag\.channel\)/);
+  assert.match(html, /height:0;padding:0/);
+  assert.match(html, /title="Expand header"/);
+  assert.match(html, /title="Expand toolbar"/);
   assert.match(html, /value="modern"/);
   assert.match(html, /value="standard-light"/);
   assert.match(source, /localStorage\.getItem\('themeChoice'\)/);
