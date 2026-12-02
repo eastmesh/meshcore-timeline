@@ -237,7 +237,7 @@ html[data-theme="mixer"] small,html[data-theme="mixer"] .muted,html[data-theme="
  body>header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 8px;padding:6px 8px}
  body>header strong{grid-column:1;grid-row:1;font-size:18px;line-height:24px;margin:0}
  body>header #connection{grid-column:2 / 4;grid-row:1;justify-self:end;white-space:nowrap}
- body>header #trackSearch{grid-column:1 / -1;grid-row:2;width:100%;height:40px;min-height:40px}
+ body>header #trackSearch{grid-column:1 / -1;grid-row:2;width:100%;height:44px;min-height:44px}
  body>header .view-nav{grid-column:1;grid-row:3;display:flex;gap:4px}
  body>header .view-nav button,body>header #radioButton{min-height:44px;height:44px}
  body{--mobile-header-height:132px}
@@ -361,6 +361,8 @@ html[data-color-scheme$="-light"] #board .clip-sender {background:rgba(0,0,0,.12
 #board .row:first-child .live-ruler .tick{transition:none}
 #board .ruler-zoom{display:flex;align-items:center;gap:5px;padding:4px 6px;min-width:0}
 #zoomSlider{flex:1 1 auto;width:1px;min-width:0;min-height:28px;padding:0;accent-color:#87bde0;cursor:ew-resize}
+@media(max-width:580px){#zoomSlider{min-height:44px}}
+@media(max-height:500px) and (orientation:landscape){#zoomSlider{min-height:44px}}
 #board .ruler-zoom #zoomLevel{flex:none;min-width:36px;padding:2px 3px;font-size:11px;border:0;background:transparent;box-shadow:none}
 .outline-setting{display:flex;align-items:center;gap:.5rem;margin:.5rem 0}
 .outline-setting input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0}
@@ -395,7 +397,7 @@ html[data-button-outlines="off"] #board .row.active .track-header .name:not(:foc
 @media(max-height:500px) and (orientation:landscape){
  body>header{display:flex;flex-wrap:nowrap;gap:4px;padding:4px 8px}
  body>header strong{flex:0 0 auto;font-size:16px;line-height:20px;margin:0}
- body>header #trackSearch{flex:1 1 110px;width:auto;max-width:none;min-width:45px;min-height:36px;height:36px}
+ body>header #trackSearch{flex:1 1 110px;width:auto;max-width:none;min-width:45px;min-height:44px;height:44px}
  body>header #connection{flex:0 1 90px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  body>header .view-nav{flex:none;gap:4px}
  body>header .view-nav button,body>header #radioButton{height:44px;min-height:44px;padding:4px 7px}
@@ -478,7 +480,7 @@ html[data-theme="capsule"] #controls .control-group{padding:3px 8px;border:1px s
 html[data-theme="capsule"] .playhead-readout{border-radius:16px}
 html[data-theme="capsule"] .chatlog article{border-radius:18px 18px 18px 5px}
 html[data-theme="capsule"] .chatlog article.outgoing{border-radius:18px 18px 5px 18px}
-html[data-theme="capsule"] dialog,#reader{border-radius:24px}
+html[data-theme="capsule"] :is(dialog,#reader){border-radius:24px}
 @media(min-width:581px){html[data-theme="capsule"] body>header{border-radius:0 0 22px 22px}html[data-theme="capsule"] .timeline-toolbar{margin:8px 10px 0;border:1px solid var(--theme-border);border-radius:22px}}
 html[data-theme="block"]{--style-icon-weight:2.4;--style-icon-cap:square;--style-icon-join:miter;--style-icon-size:18px;--style-control-radius:0}
 html:root[data-theme="block"] #controls .icon-button svg{width:var(--style-icon-size);height:var(--style-icon-size);stroke-width:var(--style-icon-weight);stroke-linecap:var(--style-icon-cap);stroke-linejoin:var(--style-icon-join)}
@@ -498,7 +500,7 @@ html[data-theme="block"] .chatlog article{border:2px solid var(--theme-border);b
 html[data-theme="block"] body>header{border-bottom:3px solid var(--theme-border)}
 html[data-theme="block"] body>header strong{text-transform:uppercase;letter-spacing:.14em}
 html[data-theme="block"] .timeline-toolbar{border-bottom:3px solid var(--theme-border)}
-html[data-theme="block"] dialog,#reader{border:3px solid var(--theme-border);border-radius:0;box-shadow:8px 8px 0 color-mix(in srgb,var(--theme-border) 80%,transparent)}
+html[data-theme="block"] :is(dialog,#reader){border:3px solid var(--theme-border);border-radius:0;box-shadow:8px 8px 0 color-mix(in srgb,var(--theme-border) 80%,transparent)}
 html[data-theme="leaf"]{--style-icon-weight:1.7;--style-icon-cap:round;--style-icon-join:round;--style-icon-size:18px;--style-control-radius:14px 4px 14px 4px}
 html:root[data-theme="leaf"] #controls .icon-button svg{width:var(--style-icon-size);height:var(--style-icon-size);stroke-width:var(--style-icon-weight);stroke-linecap:var(--style-icon-cap);stroke-linejoin:var(--style-icon-join)}
 html[data-theme="leaf"] :is(#controls,body>header,#radio,#timelineChatDialog,#composer) button:not(.name){border-radius:14px 4px 14px 4px;box-shadow:0 2px 5px #0003}
@@ -511,7 +513,7 @@ html[data-theme="leaf"] #controls .control-group{padding:3px 8px;border:1px soli
 html[data-theme="leaf"] .playhead-readout{border-radius:12px 3px 12px 3px}
 html[data-theme="leaf"] .chatlog article{border-radius:18px 5px 18px 5px}
 html[data-theme="leaf"] .chatlog article.outgoing{border-radius:5px 18px 5px 18px}
-html[data-theme="leaf"] dialog,#reader{border-radius:26px 6px 26px 6px}
+html[data-theme="leaf"] :is(dialog,#reader){border-radius:26px 6px 26px 6px}
 @media(min-width:581px){html[data-theme="leaf"] body>header{border-radius:0 0 26px 6px}html[data-theme="leaf"] .timeline-toolbar{margin:8px 10px 0;border:1px solid var(--theme-border);border-radius:6px 24px 6px 24px}}
 html[data-theme="wire"]{--style-icon-weight:1.4;--style-icon-cap:round;--style-icon-join:round;--style-icon-size:18px;--style-control-radius:0}
 html:root[data-theme="wire"] #controls .icon-button svg{width:var(--style-icon-size);height:var(--style-icon-size);stroke-width:var(--style-icon-weight);stroke-linecap:var(--style-icon-cap);stroke-linejoin:var(--style-icon-join)}
@@ -531,7 +533,7 @@ html[data-theme="wire"] .chatlog article{border-radius:2px;border-left:3px solid
 html[data-theme="wire"] body>header{border-bottom-width:1px;box-shadow:none}
 html[data-theme="wire"] body>header strong{font-weight:400;font-variant:small-caps;letter-spacing:.14em}
 html[data-theme="wire"] .timeline-toolbar{background:transparent;box-shadow:none;border-bottom:1px solid var(--theme-border)}
-html[data-theme="wire"] dialog,#reader{border-radius:2px;border-width:1px;box-shadow:none}
+html[data-theme="wire"] :is(dialog,#reader){border-radius:2px;border-width:1px;box-shadow:none}
 html[data-theme="ticket"]{--style-icon-weight:1.6;--style-icon-cap:square;--style-icon-join:bevel;--style-icon-size:17px;--style-control-radius:3px}
 html:root[data-theme="ticket"] #controls .icon-button svg{width:var(--style-icon-size);height:var(--style-icon-size);stroke-width:var(--style-icon-weight);stroke-linecap:var(--style-icon-cap);stroke-linejoin:var(--style-icon-join)}
 html[data-theme="ticket"] body{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -549,7 +551,7 @@ html[data-theme="ticket"] .chatlog article{border:1px dashed var(--theme-border)
 html[data-theme="ticket"] body>header{border-bottom:2px dashed var(--theme-border)}
 html[data-theme="ticket"] body>header strong{text-transform:uppercase;letter-spacing:.2em}
 html[data-theme="ticket"] .timeline-toolbar{border-bottom:2px dashed var(--theme-border)}
-html[data-theme="ticket"] dialog,#reader{border:2px dashed var(--theme-border);border-radius:4px}
+html[data-theme="ticket"] :is(dialog,#reader){border:2px dashed var(--theme-border);border-radius:4px}
 /* ---- Scheme details: textures and signature touches that follow the palette. ---- */
 html[data-color-scheme^="topo-"] #board .row[data-track-key] .lane{background-image:linear-gradient(90deg,color-mix(in srgb,var(--theme-border) 38%,transparent) 0,color-mix(in srgb,var(--theme-border) 38%,transparent) 1px,transparent 1px,transparent 100%),repeating-radial-gradient(ellipse at 28% 140%,transparent 0 13px,color-mix(in srgb,var(--scene-accent) 12%,transparent) 13px 14px),repeating-radial-gradient(ellipse at 92% -60%,transparent 0 17px,color-mix(in srgb,var(--scene-accent) 9%,transparent) 17px 18px);background-size:var(--timeline-grid-spacing,20%) 100%,100% 100%,100% 100%;background-position:var(--timeline-grid-offset,0px) 0,0 0,0 0;background-repeat:repeat-x,no-repeat,no-repeat}
 html[data-color-scheme^="blueprint-"] #board .row[data-track-key] .lane{background-image:linear-gradient(90deg,color-mix(in srgb,var(--theme-border) 38%,transparent) 0,color-mix(in srgb,var(--theme-border) 38%,transparent) 1px,transparent 1px,transparent 100%),linear-gradient(color-mix(in srgb,var(--theme-ink) 9%,transparent) 1px,transparent 1px);background-size:var(--timeline-grid-spacing,20%) 100%,100% 16px;background-position:var(--timeline-grid-offset,0px) 0,0 0;background-repeat:repeat-x,repeat-y}

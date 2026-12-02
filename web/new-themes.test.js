@@ -53,7 +53,7 @@ test('each new style gives buttons, inputs, bubbles, chat and dialogs its own sh
     const T=`html\\[data-theme="${t}"\\]`;
     for(const v of ['--style-icon-weight','--style-icon-cap','--style-icon-join','--style-icon-size','--style-control-radius']) assert.match(html,new RegExp(`${T}\\{[^}]*${v}:`),`${t} ${v}`);
     assert.match(html,new RegExp(`html:root\\[data-theme="${t}"\\] #controls \\.icon-button svg\\{[^}]*stroke-width:var\\(--style-icon-weight`),`${t} icon weight`);
-    for(const part of ['button:not(.name)','#board .clip{','.chatlog article{','dialog,#reader{']) assert.ok(new RegExp(`${T} [^{]*${part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`).test(html)||new RegExp(`${T} ${part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`).test(html),`${t}: ${part}`);
+    for(const part of ['button:not(.name)','#board .clip{','.chatlog article{',':is(dialog,#reader){']) assert.ok(new RegExp(`${T} [^{]*${part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`).test(html)||new RegExp(`${T} ${part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`).test(html),`${t}: ${part}`);
   }
   assert.match(html,/html\[data-theme="capsule"\] [^{]*button:not\(\.name\)\{[^}]*border-radius:999px/);
   assert.match(html,/html\[data-theme="block"\] [^{]*button:not\(\.name\)\{[^}]*box-shadow:3px 3px 0/);
@@ -61,6 +61,17 @@ test('each new style gives buttons, inputs, bubbles, chat and dialogs its own sh
   assert.match(html,/html\[data-theme="wire"\] [^{]*button:not\(\.name\)\{[^}]*border-width:0 0 2px/);
   assert.match(html,/html\[data-theme="ticket"\] [^{]*button:not\(\.name\)\{[^}]*border-style:dashed/);
 });
+test('small-screen search and ruler zoom controls keep 44px touch targets',()=>{
+  assert.match(html,/body>header #trackSearch\{[^}]*height:44px;min-height:44px/);
+  assert.match(html,/@media\(max-width:580px\)\{#zoomSlider\{min-height:44px\}\}/);
+  assert.match(html,/body>header #trackSearch\{flex:1 1 110px;[^}]*min-height:44px;height:44px\}/);
+  assert.match(html,/@media\(max-height:500px\) and \(orientation:landscape\)\{#zoomSlider\{min-height:44px\}\}/);
+});
+
+test('new theme dialog selectors do not leak #reader styles across themes',()=>{
+  assert.doesNotMatch(html,/html\[data-theme="(?:capsule|block|leaf|wire|ticket)"\] dialog,#reader\{/, 'reader selectors must stay scoped to the active theme');
+});
+
 test('block keeps the current-message ring and styles keep 44px mobile targets untouched',()=>{
   assert.match(html,/html\[data-theme="block"\] #board \.clip\[aria-current=true\]\{box-shadow:0 0 0 3px var\(--scene-accent\)/);
   const block=html.slice(html.indexOf('/* ---- New theme styles'));
