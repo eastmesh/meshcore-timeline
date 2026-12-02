@@ -2,7 +2,7 @@
 //!
 //! Rendered entirely on the server as plain HTML: no JavaScript, no animation, no polling
 //! and no colour, so it works in old e-reader browsers and doesn't make e-ink flash.
-//! Time runs down the page; the reader pages through it with large Earlier / Later links.
+//! Newest messages appear first; the reader pages through them with large Earlier / Later links.
 
 use std::fmt::Write;
 
@@ -265,14 +265,14 @@ pub fn render(snap: &Snapshot, query: &str, now: u64) -> String {
         h.push_str("<p class=\"empty\">No messages yet.</p>");
     } else {
         h.push_str("<ol class=\"timeline\">");
-        let mut prev: Option<&Entry> = if from > 0 { Some(list[from - 1]) } else { None };
-        for (i, e) in page.iter().enumerate() {
+        let mut prev: Option<&Entry> = if to < list.len() { Some(list[to]) } else { None };
+        for (i, e) in page.iter().rev().enumerate() {
             let new_day = prev.is_none_or(|p| day_key(p.time) != day_key(e.time));
             if i == 0 || new_day {
                 let _ = write!(h, "<li class=\"day\">{}</li>", day_heading(e.time, now));
             }
-            if let Some(p) = prev.filter(|p| e.time.saturating_sub(p.time) >= QUIET_GAP) {
-                let _ = write!(h, "<li class=\"gap\">{} with no messages</li>", gap_text(e.time - p.time));
+            if let Some(p) = prev.filter(|p| p.time.saturating_sub(e.time) >= QUIET_GAP) {
+                let _ = write!(h, "<li class=\"gap\">{} with no messages</li>", gap_text(p.time.saturating_sub(e.time)));
             }
             let t = snap.tracks.iter().find(|t| t.id == e.track);
             let kind = t.map_or(Kind::Channel, |t| t.kind);
@@ -352,16 +352,18 @@ mod tests {
         let entries = (0..20).map(|i| entry(0, 1_000 + i * 60, i, Box::leak(format!("m{i}").into_boxed_str()))).collect();
         let s = snapshot(entries);
         let latest = render(&s, "", 10_000);
-        assert_eq!(texts(&latest), (12..20).map(|i| format!("m{i}")).collect::<Vec<_>>());
+        assert_eq!(texts(&latest), (12..20).rev().map(|i| format!("m{i}")).collect::<Vec<_>>());
         assert!(latest.contains("href=\"/kindle?before=1720.12\""));
         let earlier = render(&s, "before=1720.12", 10_000);
-        assert_eq!(texts(&earlier), (4..12).map(|i| format!("m{i}")).collect::<Vec<_>>());
+        assert_eq!(texts(&earlier), (4..12).rev().map(|i| format!("m{i}")).collect::<Vec<_>>());
         let first = render(&s, "before=1240.4", 10_000);
-        assert_eq!(texts(&first), (0..4).map(|i| format!("m{i}")).collect::<Vec<_>>());
+        assert_eq!(texts(&first), (0..4).rev().map(|i| format!("m{i}")).collect::<Vec<_>>());
         assert!(first.contains("<span aria-disabled=\"true\">◀ Earlier</span>"));
         // Later from the oldest page; a short final page shows the latest full page instead.
-        assert_eq!(texts(&render(&s, "after=1180.3", 10_000)), (4..12).map(|i| format!("m{i}")).collect::<Vec<_>>());
+        assert_eq!(texts(&render(&s, "after=1180.3", 10_000)), (4..12).rev().map(|i| format!("m{i}")).collect::<Vec<_>>());
         assert_eq!(texts(&render(&s, "after=1660.11", 10_000)), texts(&latest));
+        let same_second = snapshot(vec![entry(0, 2_000, 3, "older id"), entry(0, 2_000, 9, "newer id")]);
+        assert_eq!(texts(&render(&same_second, "", 2_000)), vec!["newer id", "older id"]);
     }
 
     #[test]
@@ -386,7 +388,10 @@ mod tests {
         assert!(html.contains("http-equiv=\"refresh\""));
         assert!(!render(&s, "", 200_000).contains("http-equiv"));
         // Auto-refresh never moves the reader off an older page.
-        let many = snapshot((0..20).map(|i| entry(0, 1_000 + i, i, "m")).collect());
+        let many = snapshot((0..20).map(|i| entry(0, 1_000 + i, i, Box::leak(format!("m{i}").into_boxed_str()))).collect());
+        let refreshed = render(&many, "auto=1", 2_000);
+        assert!(refreshed.contains("http-equiv=\"refresh\""));
+        assert_eq!(texts(&refreshed), (12..20).rev().map(|i| format!("m{i}")).collect::<Vec<_>>());
         assert!(!render(&many, "auto=1&before=1010.10", 2_000).contains("http-equiv"));
     }
 

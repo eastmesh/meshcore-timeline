@@ -1307,12 +1307,13 @@ fetch('custom-themes.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(
   addCustom($('themeStyle'),custom.styles,themeStyle,'modern',value=>{themeStyle=value;applyAppearance();});
   addCustom($('colorScheme'),custom.schemes,colorScheme,'standard-dark',value=>{colorScheme=value;applyAppearance();});
 }).catch(()=>{});
-for(const [id,attribute] of [['messageOutlines','messageOutlines'],['buttonOutlines','buttonOutlines']]) {
+for(const [id,attribute] of [['messageOutlines','messageOutlines'],['messageEdgeHighlights','messageEdgeHighlights'],['buttonOutlines','buttonOutlines']]) {
   let enabled=true;
   try { enabled=localStorage.getItem(id)!=='off'; } catch {}
   $(id).checked=enabled;document.documentElement.dataset[attribute]=enabled?'on':'off';
 }
 $('messageOutlines').onchange=()=>{const value=$('messageOutlines').checked?'on':'off';document.documentElement.dataset.messageOutlines=value;try{localStorage.setItem('messageOutlines',value);}catch{}};
+$('messageEdgeHighlights').onchange=()=>{const value=$('messageEdgeHighlights').checked?'on':'off';document.documentElement.dataset.messageEdgeHighlights=value;try{localStorage.setItem('messageEdgeHighlights',value);}catch{}};
 $('buttonOutlines').onchange=()=>{const value=$('buttonOutlines').checked?'on':'off';document.documentElement.dataset.buttonOutlines=value;try{localStorage.setItem('buttonOutlines',value);}catch{}};
 $('timeFormat').value=timeFormat;
 $('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; try{localStorage.setItem('timeFormat',timeFormat);}catch{} updateSystemClock(); if(mode==='chat') chat(); else timeline(); };

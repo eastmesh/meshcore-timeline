@@ -15,6 +15,13 @@ test('failed messages retain a visible non-border cue when bubble outlines are o
  assert.match(html,/html\[data-message-outlines="off"\]\s+#board\s+\.clip\.dm-failed\s*\{[^}]*background:/);
  assert.match(app,/status\?\[document\.createTextNode\(`\$\{status\} · `\)\]/);
 });
+test('message edge highlights have their own persisted setting and ignore the bubble-outline switch',()=>{
+ assert.match(html,/id="messageEdgeHighlights"[^>]*type="checkbox"|type="checkbox"[^>]*id="messageEdgeHighlights"/);
+ assert.match(app,/localStorage\.setItem\('messageEdgeHighlights',value\)/);
+ assert.match(html,/html\[data-message-edge-highlights="off"\] #board \.row\[data-track-key\] \.clip\{[^}]*border-left-color:var\(--theme-border\)!important\}/);
+ assert.match(html,/html\[data-message-outlines="off"\]\[data-message-edge-highlights="on"\] #board \.row\[data-track-key\] \.clip\{[^}]*border-left-color:var\(--bubble-color,var\(--track\)\)!important\}/);
+ assert.match(html,/html\[data-message-outlines="off"\]\[data-message-edge-highlights="off"\] #board \.row\[data-track-key\] \.clip\{[^}]*border-left-color:transparent!important\}/);
+});
 test('theme controls remain accessible when the radio is disconnected',()=>{
  assert.match(app,/hardwareSettingsPage\(page\) && !radioReady/);
  assert.match(app,/!radioReady && hardwareSettingsPage\(tab\.dataset\.settingsTab\)/);
