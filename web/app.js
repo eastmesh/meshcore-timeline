@@ -83,7 +83,7 @@ function legacyAppearance(choice) {
     'field':['modern','field-dark'],'field-light':['modern','field-light'],
     'amber':['modern','amber-dark'],'amber-light':['modern','amber-light']
   };
-  const pair=paired[choice] || ['modern','standard-dark'];
+  const pair=paired[choice] || (choice ? ['modern','standard-dark'] : ['leaf','field-dark']);
   return {theme:pair[0],scheme:pair[1]};
 }
 // Styles and color schemes made with the Farscape theme editor use ids like x-my-theme (see custom-themes.json).
@@ -92,7 +92,7 @@ function storedAppearance(savedTheme,savedScheme,legacyChoice) {
   const legacy=legacyAppearance(legacyChoice);
   return {theme:appearanceThemes.includes(savedTheme)||customAppearance(savedTheme)?savedTheme:legacy.theme,scheme:colorSchemes.includes(savedScheme)||customAppearance(savedScheme)?savedScheme:legacy.scheme};
 }
-let themeStyle='modern', colorScheme='standard-dark';
+let themeStyle='leaf', colorScheme='field-dark';
 let showBottomComposer=true, singleClickEnabled=true, doubleClickEnabled=true;
 try {
   showBottomComposer=localStorage.getItem('showBottomComposer')!=='off';
@@ -1098,6 +1098,7 @@ function syncCollapseControlPlacement() {
   if(!rulerLane) return;
   let host=rulerLane.querySelector('.ruler-collapse-controls');
   if(!host){host=element('span','','ruler-collapse-controls');rulerLane.append(host);}
+  host.prepend($('fullscreenToggle'));
   const headerTarget=document.body.classList.contains('header-collapsed')?host:$('headerCollapseSlot');
   const toolbarTarget=document.body.classList.contains('toolbar-collapsed')?host:$('toolbarCollapseSlot');
   headerTarget.append($('collapseHeader'));
@@ -1434,6 +1435,11 @@ fetch('custom-themes.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(
   addCustom($('themeStyle'),custom.styles,themeStyle,'modern',value=>{themeStyle=value;applyAppearance();});
   addCustom($('colorScheme'),custom.schemes,colorScheme,'standard-dark',value=>{colorScheme=value;applyAppearance();});
 }).catch(()=>{});
+let vividTimeline=false;
+try {vividTimeline=localStorage.getItem('vividTimeline')==='on';} catch {}
+$('vividTimeline').checked=vividTimeline;
+document.documentElement.dataset.vividTimeline=vividTimeline?'on':'off';
+$('vividTimeline').onchange=()=>{const value=$('vividTimeline').checked?'on':'off';document.documentElement.dataset.vividTimeline=value;try{localStorage.setItem('vividTimeline',value);}catch{}};
 for(const [id,attribute] of [['messageOutlines','messageOutlines'],['messageEdgeHighlights','messageEdgeHighlights'],['buttonOutlines','buttonOutlines']]) {
   let enabled=true;
   try { enabled=localStorage.getItem(id)!=='off'; } catch {}

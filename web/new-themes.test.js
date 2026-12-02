@@ -23,7 +23,7 @@ test('new styles and schemes are selectable and persist through stored settings'
   for(const theme of NEW_STYLES) for(const scheme of NEW_SCHEMES) {
     assert.deepEqual({...storedAppearance(theme,scheme,null)},{theme,scheme},`${theme}/${scheme}`);
   }
-  assert.deepEqual({...storedAppearance('nope','nope',null)},{theme:'modern',scheme:'standard-dark'});
+  assert.deepEqual({...storedAppearance('nope','nope',null)},{theme:'leaf',scheme:'field-dark'});
 });
 test('every new scheme defines the full palette and pairs a dark and light variant',()=>{
   for(const id of NEW_SCHEMES) {
@@ -103,7 +103,7 @@ test('prefers-contrast selects the high-contrast scheme only when nothing was ch
   });
   assert.equal(run().colorScheme,'contrast-dark');
   assert.equal(run({light:true}).colorScheme,'contrast-light');
-  assert.equal(run({contrast:false}).colorScheme,'standard-dark');
+  assert.equal(run({contrast:false}).colorScheme,'field-dark');
   assert.equal(run({stored:{colorScheme:'amber-dark'}}).colorScheme,'amber-dark');
   assert.equal(run({stored:{themeChoice:'aurora'}}).colorScheme,'aurora-dark');
   assert.doesNotThrow(()=>runInNewContext(source,{}),'works without matchMedia or storage');

@@ -8,7 +8,7 @@ test('startup falls back safely when browser storage is blocked',()=>{
  const source=app.slice(app.indexOf('const appearanceThemes='),app.indexOf('let timeFormat='));
  const context=deniedStorage({document:{documentElement:{dataset:{}}}});
  const result=runInNewContext(source+'\n({themeStyle,colorScheme})',context);
- assert.equal(result.themeStyle,'modern');assert.equal(result.colorScheme,'standard-dark');assert.equal(context.document.documentElement.dataset.theme,'modern');
+ assert.equal(result.themeStyle,'leaf');assert.equal(result.colorScheme,'field-dark');assert.equal(context.document.documentElement.dataset.theme,'leaf');
 });
 test('theme and time controls still apply when storage writes are blocked',()=>{
  const lines=app.split('\n').filter(line=>line.startsWith("$('themeStyle').onchange=") || line.startsWith("$('colorScheme').onchange=") || line.startsWith("$('timeFormat').onchange="));
