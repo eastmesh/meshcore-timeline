@@ -642,7 +642,9 @@ function renderRulerTicks(lane,at=start) {
     }
   }
   if(liveTrack){const now=element('time','NOW','tick now-marker');now.setAttribute('aria-label','Live edge now');nodes.push(now);}
+  const collapseHost=lane.querySelector('.ruler-collapse-controls');
   lane.replaceChildren(...nodes);
+  if(collapseHost) lane.append(collapseHost);
   positionRulerTicks(lane,at);
 }
 function syncRulerTicks(lane,at=start) {
