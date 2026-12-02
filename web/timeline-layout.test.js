@@ -43,6 +43,11 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(html, /id="collapseHeader"/);
   assert.match(html, /id="collapseToolbar"/);
   assert.match(source, /header-collapsed/);
+  assert.match(html, /id="messageActionCopy"/);
+  assert.match(html, /id="messageActionReply"/);
+  assert.match(source, /showMessageActionsBubble/);
+  assert.match(source, /message-reply-compose/);
+  assert.match(source, /messageActionCopy/);
   assert.match(source, /toolbar-collapsed/);
   assert.match(source, /function keyboardTargetIsTextEntry/);
   assert.match(source, /keyboardTargetIsTextEntry\(e\.target\)/);
@@ -60,6 +65,9 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(html, /id="showBottomComposer"/);
   assert.match(html, /id="singleClickEnabled"/);
   assert.match(html, /id="doubleClickEnabled"/);
+  assert.match(html, /id="hideChannelNamesMobile"/);
+  assert.match(source, /hideChannelNamesMobile/);
+  assert.match(source, /tap\.count===3/);
   assert.match(source, /singleClickEnabled/);
   assert.match(source, /doubleClickEnabled/);
   assert.match(source, /setTimeout\([^\n]*single/);
