@@ -6,6 +6,9 @@ const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 test('track ordering retains temporarily missing keys',()=>{
  assert.match(app,/trackOrder=\[\.\.\.trackOrder,\.\.\.allTrackKeys\.filter/);
  assert.doesNotMatch(app,/trackOrder\.filter\(key=>knownKeys\.has\(key\)\)/);
+ assert.match(app, /picker\.addEventListener\('input',\(\)=>applyTrackColor\(kind,i,picker\.value,true\)\)/);
+ assert.match(app, /beforeunload/);
+ assert.match(app, /persistTrackOrder\(\)/);
 });
 test('new timeline chats retain explicitly added empty destinations',()=>{
  assert.match(app,/addedTimelineTracks\.add\(trackKey\(/);

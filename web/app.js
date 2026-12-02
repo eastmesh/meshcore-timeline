@@ -728,7 +728,7 @@ function timeline() {
       const colorButton=element('button','◉','track-color-button');
       colorButton.type='button';colorButton.title=`Change track color: ${label}`;colorButton.setAttribute('aria-label',`Change track color: ${label}`);
       colorButton.onclick=e=>{e.stopPropagation();picker.click();};
-      picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value));
+      picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value,true));
       picker.addEventListener('change',()=>applyTrackColor(kind,i,picker.value,true));
       const hide=element('button','','track-hide');
       const isHidden=hiddenTracks.has(key);
@@ -1421,6 +1421,7 @@ for(const [id,key] of [['singleClickEnabled','singleClickEnabled'],['doubleClick
 $('timeFormat').value=timeFormat;
 $('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; try{localStorage.setItem('timeFormat',timeFormat);}catch{} updateSystemClock(); if(mode==='chat') chat(); else timeline(); };
 $('transport').onchange=transport;
+window.addEventListener('beforeunload',()=>{persistTrackOrder();try{localStorage.setItem(TRACK_COLOR_STORAGE,JSON.stringify(trackColorOverrides));}catch{}});
 $('settingsClose').onclick=()=> $('radio').close();
 $('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); selectSettingsPage(radioReady?($('radio').dataset.page||'radio'):'connection'); };
 function command(id,op,fields=()=>({})) {
