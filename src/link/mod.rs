@@ -64,6 +64,12 @@ pub struct Link {
 }
 
 impl Link {
+    #[cfg(test)]
+    pub(crate) fn fake() -> (Link, std::sync::mpsc::Receiver<Vec<u8>>) {
+        let (tx, rx) = channel();
+        (Link { tx, stop: Arc::new(AtomicBool::new(false)) }, rx)
+    }
+
     pub fn open(target: Target, notify: Notify) -> Link {
         let (tx, rx) = channel::<Vec<u8>>();
         let stop = Arc::new(AtomicBool::new(false));

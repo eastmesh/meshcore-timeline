@@ -4,7 +4,7 @@ use crate::link::{Link, LinkEvent, Notify, Target};
 use crate::proto::{self, Contact, DeviceInfo, Frame, SelfInfo};
 use crate::store::{Settings, Store};
 use crate::util::{self, hex, now};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -171,6 +171,7 @@ pub struct App {
     inflight: Option<(Expect, Instant)>,
     syncing: bool,
     last_poll: Instant,
+    last_channel_retry: Instant,
 
     // device model
     pub device: Option<DeviceInfo>,
@@ -178,6 +179,8 @@ pub struct App {
     pub batt: Option<(u16, u32, u32)>,
     pub contacts: Vec<Contact>,
     pub channels: Vec<Channel>,
+    channel_cache_identity: Option<[u8; 32]>,
+    confirmed_channels: HashSet<u8>,
     pub chats: HashMap<ChatKey, Chat>,
     pub remotes: HashMap<[u8; 32], Remote>,
     pub stats: [Vec<(String, String)>; 3],
@@ -245,11 +248,14 @@ impl App {
             inflight: None,
             syncing: false,
             last_poll: Instant::now(),
+            last_channel_retry: Instant::now(),
             device: None,
             me: None,
             batt: None,
             contacts: Vec::new(),
             channels: Vec::new(),
+            channel_cache_identity: None,
+            confirmed_channels: HashSet::new(),
             chats: HashMap::new(),
             remotes: HashMap::new(),
             stats: Default::default(),
@@ -328,6 +334,10 @@ impl App {
         self.note("Link up, querying device".into());
         self.contacts.clear();
         self.channels.clear();
+        self.channel_cache_identity = None;
+        self.confirmed_channels.clear();
+        self.device = None;
+        self.last_channel_retry = Instant::now();
         self.push(proto::device_query(), Expect::DeviceInfo);
         self.push(proto::app_start(), Expect::SelfInfo);
         self.push(proto::set_time(now() as u32), Expect::Quiet);
@@ -344,10 +354,18 @@ impl App {
         }
     }
 
-    fn next_command(queue: &mut VecDeque<Cmd>, login_pending: bool) -> Option<Cmd> {
-        let index = queue.iter().position(|cmd| !login_pending || !matches!(cmd.frame.first(),
+    fn missing_channel_slots(&self) -> Vec<u8> {
+        self.device.as_ref().map(|d| (0..d.max_channels.max(1)).filter(|i| !self.confirmed_channels.contains(i)).collect()).unwrap_or_default()
+    }
+
+    pub fn channel_sync_ready(&self) -> bool {
+        self.channel_cache_identity.is_some() && self.device.as_ref().is_some_and(|d| (0..d.max_channels.max(1)).all(|i| self.confirmed_channels.contains(&i)))
+    }
+
+    fn next_command(queue: &mut VecDeque<Cmd>, login_pending: bool, channel_sync_ready: bool) -> Option<Cmd> {
+        let index = queue.iter().position(|cmd| (channel_sync_ready || !matches!(cmd.expect, Expect::Sync)) && (!login_pending || !matches!(cmd.frame.first(),
             Some(&(proto::CMD_SEND_LOGIN | proto::CMD_SEND_STATUS_REQ |
-                proto::CMD_SEND_PATH_DISCOVERY_REQ | proto::CMD_SEND_TELEMETRY_REQ | proto::CMD_SEND_BINARY_REQ))))?;
+                proto::CMD_SEND_PATH_DISCOVERY_REQ | proto::CMD_SEND_TELEMETRY_REQ | proto::CMD_SEND_BINARY_REQ)))))?;
         queue.remove(index)
     }
 
@@ -366,7 +384,8 @@ impl App {
             }
         }
         let login_pending = self.remotes.values().any(|r| r.login_deadline.is_some());
-        if let Some(c) = Self::next_command(&mut self.queue, login_pending) {
+        let channel_sync_ready = self.channel_sync_ready();
+        if let Some(c) = Self::next_command(&mut self.queue, login_pending, channel_sync_ready) {
             if let Some(l) = &self.link {
                 l.send(c.frame);
             }
@@ -413,6 +432,14 @@ impl App {
                 self.syncing = true;
                 self.push(proto::simple(proto::CMD_SYNC_NEXT_MESSAGE), Expect::Sync);
             }
+        }
+        if self.connected() && !self.channel_sync_ready() && self.last_channel_retry.elapsed() >= Duration::from_secs(10)
+            && self.inflight.is_none() && self.queue.iter().all(|c| matches!(c.expect, Expect::Sync)) {
+            self.last_channel_retry = Instant::now();
+            if self.device.is_none() { self.push(proto::device_query(), Expect::DeviceInfo); }
+            if self.channel_cache_identity.is_none() { self.push(proto::app_start(), Expect::SelfInfo); }
+            for idx in self.missing_channel_slots() { self.push(proto::get_channel(idx), Expect::Channel(idx)); }
+            self.note("Channel verification incomplete; retrying before fetching queued messages".into());
         }
         self.pump();
         while self.toasts.front().map(|t| t.1.elapsed() > Duration::from_secs(6)).unwrap_or(false) {
@@ -483,6 +510,11 @@ impl App {
                 self.device = Some(d);
             }
             (Expect::SelfInfo, Frame::SelfInfo(s)) => {
+                if self.channel_cache_identity != Some(s.pubkey) {
+                    self.confirmed_channels.clear();
+                    self.channels = crate::store::load_channels(&s.pubkey);
+                    self.channel_cache_identity = Some(s.pubkey);
+                }
                 if self.me.as_ref().map(|m| m.pubkey) != Some(s.pubkey) {
                     let (store, hist, next) = Store::open(&s.pubkey);
                     self.store = Some(store);
@@ -502,11 +534,17 @@ impl App {
             }
             (Expect::OneContact, Frame::Contact(c)) => self.upsert_contact(c),
             (Expect::Channel(i), Frame::ChannelInfo { idx, name, secret }) => {
-                let _ = i;
+                if i != idx { self.note(format!("Ignoring mismatched channel response: expected {i}, received {idx}")); return; }
+                self.confirmed_channels.insert(idx);
                 self.channels.retain(|c| c.idx != idx);
                 if !name.is_empty() || secret != [0; 16] {
                     self.channels.push(Channel { idx, name, secret });
                     self.channels.sort_by_key(|c| c.idx);
+                }
+                if let Some(identity) = self.channel_cache_identity {
+                    if let Err(err) = crate::store::save_channels(&identity, &self.channels) {
+                        self.note(format!("Could not save channel cache: {err}"));
+                    }
                 }
             }
             (Expect::Sync, Frame::Msg(m)) => {
@@ -778,6 +816,10 @@ impl App {
 
     fn on_message(&mut self, m: proto::RxMsg) {
         let (key, author) = if let Some(idx) = m.channel {
+            if !self.confirmed_channels.contains(&idx) {
+                self.note(format!("Message on unconfirmed channel {idx}; channel could not be verified"));
+                return;
+            }
             let Some(ch) = self.channels.iter().find(|c| c.idx == idx) else {
                 self.note(format!("Message on unknown channel {idx}: {}", m.text));
                 return;
@@ -892,6 +934,10 @@ impl App {
 
     // ------------------------------------------------------------ user actions
 
+    pub fn channel_confirmed(&self, secret: &[u8; 16]) -> bool {
+        self.channels.iter().any(|c| &c.secret == secret && self.confirmed_channels.contains(&c.idx))
+    }
+
     pub fn send_text(&mut self, key: ChatKey, text: &str) {
         let text = text.trim();
         if text.is_empty() || !self.connected() {
@@ -900,7 +946,8 @@ impl App {
         let ts = now() as u32;
         let (frame, txt_type) = match key {
             ChatKey::Channel(secret) => {
-                let Some(ch) = self.channels.iter().find(|c| c.secret == secret) else { return };
+                if !self.channel_confirmed(&secret) { return; }
+                let Some(ch) = self.channels.iter().find(|c| c.secret == secret && self.confirmed_channels.contains(&c.idx)) else { return };
                 (proto::send_channel_txt(ch.idx, ts, text), proto::TXT_PLAIN)
             }
             ChatKey::Contact(pk) => {
@@ -1521,12 +1568,12 @@ fn pending_login_holds_other_logins_but_not_message_fetches() {
         Cmd { frame: proto::login(&[3; 32], "fixture"), expect: Expect::Login([3; 32]) },
         Cmd { frame: proto::simple(proto::CMD_SYNC_NEXT_MESSAGE), expect: Expect::Sync },
     ]);
-    assert!(matches!(App::next_command(&mut queue, true).unwrap().expect, Expect::Sync));
-    assert!(App::next_command(&mut queue, true).is_none());
-    let first = App::next_command(&mut queue, false).unwrap();
+    assert!(matches!(App::next_command(&mut queue, true, true).unwrap().expect, Expect::Sync));
+    assert!(App::next_command(&mut queue, true, true).is_none());
+    let first = App::next_command(&mut queue, false, true).unwrap();
     assert!(matches!(first.expect, Expect::Login(pk) if pk == [2;32]));
-    assert!(App::next_command(&mut queue, true).is_none());
-    let second = App::next_command(&mut queue, false).unwrap();
+    assert!(App::next_command(&mut queue, true, true).is_none());
+    let second = App::next_command(&mut queue, false, true).unwrap();
     assert!(matches!(second.expect, Expect::Login(pk) if pk == [3;32]));
 }
 
@@ -1578,6 +1625,95 @@ mod tests {
         let mut f = vec![proto::PUSH_LOG_RX_DATA, 24, (-80i8) as u8];
         f.extend(raw);
         app.on_frame(&f);
+    }
+
+    #[test]
+    fn send_uses_verified_slot_when_cached_slots_share_a_key() {
+        let mut app = test_app(); let (link, _) = Link::fake(); app.link=Some(link); app.conn=Conn::Connected;
+        app.channels=vec![Channel { idx:0, name:"old".into(), secret:[7;16] }, Channel { idx:1, name:"current".into(), secret:[7;16] }];
+        app.confirmed_channels.insert(1);
+        app.send_text(ChatKey::Channel([7;16]), "hello");
+        let cmd=app.queue.back().unwrap(); assert_eq!(cmd.frame[2],1);
+    }
+
+    #[test]
+    fn timeout_retries_slot_before_fetching_radio_queue() {
+        let mut app = test_app();
+        let (link, rx) = Link::fake();
+        app.link = Some(link); app.conn = Conn::Connected;
+        app.channel_cache_identity = Some([0xE8; 32]);
+        app.device = Some(DeviceInfo { max_channels: 2, ..Default::default() });
+        app.confirmed_channels.insert(0);
+        app.queue.push_back(Cmd { frame: proto::simple(proto::CMD_SYNC_NEXT_MESSAGE), expect: Expect::Sync });
+        app.syncing = true;
+        app.last_channel_retry = Instant::now() - Duration::from_secs(11);
+        app.tick();
+        assert_eq!(rx.try_recv().unwrap(), proto::get_channel(1));
+        assert!(rx.try_recv().is_err());
+        app.inflight = None;
+        app.on_timeout(Expect::Channel(1));
+        app.last_channel_retry = Instant::now() - Duration::from_secs(11);
+        app.tick();
+        assert_eq!(rx.try_recv().unwrap(), proto::get_channel(1));
+        app.inflight = None;
+        app.on_reply(Expect::Channel(1), Frame::ChannelInfo { idx: 1, name: "one".into(), secret: [1; 16] });
+        app.tick();
+        assert_eq!(rx.try_recv().unwrap(), proto::simple(proto::CMD_SYNC_NEXT_MESSAGE));
+        let _ = std::fs::remove_file(crate::util::data_dir().join(format!("channels-{}.json", util::hex(&[0xE8;32]))));
+    }
+
+    #[test]
+    fn missing_channel_slots_are_retried_without_touching_confirmed_slots() {
+        let mut app = test_app();
+        app.channel_cache_identity = Some([0xD1; 32]);
+        app.device = Some(DeviceInfo { max_channels: 3, ..Default::default() });
+        app.confirmed_channels.extend([0, 2]);
+        assert_eq!(app.missing_channel_slots(), vec![1]);
+        app.confirmed_channels.insert(1);
+        assert!(app.missing_channel_slots().is_empty());
+    }
+
+    #[test]
+    fn queued_message_fetch_waits_for_verified_channel_slots() {
+        let mut app = test_app();
+        app.channel_cache_identity = Some([0xD1; 32]);
+        app.device = Some(DeviceInfo { max_channels: 2, ..Default::default() });
+        app.confirmed_channels.insert(0);
+        let mut queue = VecDeque::from(vec![Cmd { frame: proto::simple(proto::CMD_SYNC_NEXT_MESSAGE), expect: Expect::Sync }, Cmd { frame: proto::get_channel(1), expect: Expect::Channel(1) }]);
+        assert!(!app.channel_sync_ready());
+        assert!(matches!(App::next_command(&mut queue, false, app.channel_sync_ready()).unwrap().expect, Expect::Channel(1)));
+        assert!(App::next_command(&mut queue, false, app.channel_sync_ready()).is_none());
+        app.confirmed_channels.insert(1);
+        assert!(matches!(App::next_command(&mut queue, false, app.channel_sync_ready()).unwrap().expect, Expect::Sync));
+    }
+
+    #[test]
+    fn reconnect_restores_cache_and_partial_channel_replies_preserve_other_slots() {
+        let mut app = test_app();
+        let key = [0xE7; 32];
+        let info = SelfInfo { name: "cache test".into(), pubkey: key, ..Default::default() };
+        let _ = std::fs::remove_file(crate::util::data_dir().join(format!("channels-{}.json", util::hex(&key))));
+        app.on_connected();
+        app.on_reply(Expect::SelfInfo, Frame::SelfInfo(info.clone()));
+        app.on_reply(Expect::Channel(1), Frame::ChannelInfo { idx: 1, name: "one".into(), secret: [1; 16] });
+        app.on_reply(Expect::Channel(2), Frame::ChannelInfo { idx: 2, name: "two".into(), secret: [2; 16] });
+        app.on_connected();
+        app.on_reply(Expect::SelfInfo, Frame::SelfInfo(info));
+        assert_eq!(app.channels.len(), 2);
+        assert!(!app.channel_confirmed(&[1; 16]));
+        assert!(!app.channel_confirmed(&[2; 16]));
+        app.send_text(ChatKey::Channel([2; 16]), "must not send");
+        assert!(!app.chats.contains_key(&ChatKey::Channel([2; 16])));
+        app.on_timeout(Expect::Channel(2));
+        app.on_reply(Expect::Channel(1), Frame::ChannelInfo { idx: 1, name: "updated".into(), secret: [3; 16] });
+        assert_eq!(app.channels.len(), 2);
+        assert_eq!(app.channels[0].name, "updated");
+        assert!(app.channel_confirmed(&[3; 16]));
+        assert!(!app.channel_confirmed(&[2; 16]));
+        assert_eq!(crate::store::load_channels(&key).len(), 2);
+        app.on_reply(Expect::Channel(1), Frame::ChannelInfo { idx: 1, name: String::new(), secret: [0; 16] });
+        assert_eq!(crate::store::load_channels(&key).iter().map(|c| c.idx).collect::<Vec<_>>(), vec![2]);
+        let _ = std::fs::remove_file(crate::util::data_dir().join(format!("channels-{}.json", util::hex(&key))));
     }
 
     #[test]

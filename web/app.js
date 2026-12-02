@@ -1104,7 +1104,7 @@ function syncCollapseControlPlacement() {
 }
 let actionBubbleMessage=null;
 function closeMessageActionsBubble(){actionBubbleMessage=null;$('messageActionsBubble').hidden=true;}
-document.addEventListener('click',e=>{const bubble=$('messageActionsBubble');if(!bubble.hidden&&!bubble.contains(e.target))closeMessageActionsBubble();});
+document.addEventListener('click',e=>{const bubble=$('messageActionsBubble');if(!bubble.hidden&&!bubble.contains(e.target)&&!e.composedPath().includes(bubble))closeMessageActionsBubble();});
 function showMessageActionsBubble(message,clip){
   actionBubbleMessage=message;
   const bubble=$('messageActionsBubble'),rect=clip.getBoundingClientRect();
@@ -1113,11 +1113,14 @@ function showMessageActionsBubble(message,clip){
   bubble.style.top=`${rect.bottom+window.scrollY+6}px`;
 }
 $('messageActionCopy').onclick=async()=>{if(!actionBubbleMessage)return;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(String(actionBubbleMessage[3]??''));else{const a=document.createElement('textarea');a.value=String(actionBubbleMessage[3]??'');document.body.append(a);a.select();document.execCommand('copy');a.remove();}closeMessageActionsBubble();}catch{}};
+function resizeMessageBubble(input){input.style.height='auto';input.style.height=`${Math.min(input.scrollHeight,160)}px`;}
 $('messageActionReply').onclick=()=>{
   if(!actionBubbleMessage)return;
-  const message=actionBubbleMessage,wrap=element('div','','message-reply-compose'),input=document.createElement('input'),send=element('button','Send');
-  input.type='text';input.placeholder='Reply…';input.maxLength=160;send.type='button';
-  send.onclick=async()=>{const text=input.value.trim();if(!text)return;activeChannel=message[0];try{await action('send',{destination:message[0],text});closeMessageActionsBubble();await refresh();}catch{}};
+  const message=actionBubbleMessage,wrap=element('div','','message-reply-compose'),input=document.createElement('textarea'),send=element('button','Send');
+  input.rows=1;input.placeholder='Reply…';input.maxLength=160;input.setAttribute('aria-label','Reply message');send.type='button';
+  input.addEventListener('input',()=>{input.setCustomValidity('');resizeMessageBubble(input);});
+  input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send.click();}});
+  send.onclick=async()=>{const text=input.value.trim();if(!text)return;activeChannel=message[0];try{await action('send',{destination:message[0],text});closeMessageActionsBubble();await refresh();}catch(err){input.setCustomValidity(err.message||'Unable to send');input.reportValidity();}};
   wrap.append(input,send);$('messageActionsBubble').replaceChildren(wrap);input.focus();
 };
 function openTimelineComposer(channelId=activeChannel,point=null) {
@@ -1128,7 +1131,7 @@ function openTimelineComposer(channelId=activeChannel,point=null) {
     bubble.hidden=false;
     bubble.style.left=`${Math.max(8,Math.min(window.innerWidth-300,point.clientX+8))}px`;
     bubble.style.top=`${Math.max(8,Math.min(window.innerHeight-70,point.clientY+8))}px`;
-    input.value='';input.focus();
+    input.value='';input.setCustomValidity('');resizeMessageBubble(input);input.focus();
     return;
   }
   $('timelineComposer').hidden=false;
@@ -1137,8 +1140,9 @@ function openTimelineComposer(channelId=activeChannel,point=null) {
   $('draft').focus();
 }
 $('timelineComposeClose').onclick=()=>{$('timelineComposeBubble').hidden=true;};
-$('timelineComposeSend').onclick=async()=>{const input=$('timelineComposeInput'),text=input.value.trim();if(!text)return;try{await action('send',{destination:Number($('timelineComposeBubble').dataset.destination),text});$('timelineComposeBubble').hidden=true;input.value='';await refresh();}catch{}};
-$('timelineComposeInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('timelineComposeSend').click();}if(e.key==='Escape')$('timelineComposeClose').click();});
+$('timelineComposeSend').onclick=async()=>{const input=$('timelineComposeInput'),text=input.value.trim();if(!text)return;try{await action('send',{destination:Number($('timelineComposeBubble').dataset.destination),text});$('timelineComposeBubble').hidden=true;input.value='';await refresh();}catch(err){input.setCustomValidity(err.message||'Unable to send');input.reportValidity();}};
+$('timelineComposeInput').addEventListener('input',e=>{e.target.setCustomValidity('');resizeMessageBubble(e.target);});
+$('timelineComposeInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('timelineComposeSend').click();}if(e.key==='Escape')$('timelineComposeClose').click();});
 document.addEventListener('click',e=>{const bubble=$('timelineComposeBubble');if(!bubble.hidden&&!bubble.contains(e.target)&&!e.target.closest('.lane'))bubble.hidden=true;});
 function handleTimelineBackgroundClick(lane,event) {
   const time=start+Math.max(0,Math.min(1,(event.clientX-lane.getBoundingClientRect().left)/lane.clientWidth))*span;
@@ -1352,8 +1356,10 @@ async function refresh() {
     const state = await response.json();
     if (!live) { live=true; latest=Math.floor(Date.now()/1000); start=latest-span*.82; selected=null; closeReader(false); drafts.fill(''); }
     $('liveToggle').disabled=!live;
-    $('connection').textContent=state.connection;
-    $('connectionDetail').textContent=state.connection;
+    const channelNotice=state.connection==='Connected' && state.channelSyncReady===false ? ' · verifying channels; message sync paused' : '';
+    $('connection').textContent=state.connection+channelNotice;
+    $('connection').title=channelNotice ? 'Waiting for radio channel verification; retrying automatically before fetching messages.' : state.connection;
+    $('connectionDetail').textContent=state.connection+channelNotice;
     $('forget').hidden=!state.remembered;
     radioReady=state.connection==='Connected' && !!state.radio;
     byteLimit=state.limit;
@@ -1379,7 +1385,7 @@ async function refresh() {
     if (next!==signature) {
       const prior=selected, priorReader=readerMessage;
       channels.length=0;
-      state.channels.forEach(ch=>{channels[ch.id]=ch.name;});
+      state.channels.forEach(ch=>{channels[ch.id]=ch.confirmed===false?`${ch.name} (cached; unverified)`:ch.name;});
       contacts.clear(); (state.contacts||[]).forEach(c=>contacts.set(c.id,c));
       data=[...state.channels,...contacts.values()].flatMap(ch=>ch.messages).sort((a,b)=>a[1]-b[1] || a[4]-b[4]);
       if (prior) selected=data.find(m=>m[0]===prior[0] && m[4]===prior[4]) || null;

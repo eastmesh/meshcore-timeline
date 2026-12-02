@@ -14,9 +14,16 @@ test('two empty track taps open floating composer after triple-tap window',()=>{
 test('three track taps focus track without opening composer',()=>{const h=harness();h.tap();h.tap();h.tap();h.flush();assert.deepEqual(h.focused,['channel:7']);assert.equal(h.opened.length,0);});
 test('floating composer sends to its original track even after selection changes',async()=>{
  const code=source.slice(source.indexOf('function openTimelineComposer('),source.indexOf("$('timelineComposeInput').addEventListener"));
- const elements={timelineComposeBubble:{hidden:true,style:{},dataset:{}},timelineComposeInput:{value:'',focus(){}},timelineComposeSend:{},timelineComposeClose:{}};let sent;
- const ctx={activeChannel:1,window:{innerWidth:1000,innerHeight:800},Math,Number,$:id=>elements[id],action:async(type,data)=>{sent=data},refresh:async()=>{}};
+ const elements={timelineComposeBubble:{hidden:true,style:{},dataset:{}},timelineComposeInput:{value:'',focus(){},setCustomValidity(){}},timelineComposeSend:{},timelineComposeClose:{}};let sent;
+ const ctx={activeChannel:1,window:{innerWidth:1000,innerHeight:800},Math,Number,resizeMessageBubble(){},$:id=>elements[id],action:async(type,data)=>{sent=data},refresh:async()=>{}};
  vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:100,clientY:100});ctx.activeChannel=2;elements.timelineComposeInput.value='hello';await elements.timelineComposeSend.onclick();assert.equal(sent.destination,7);
+});
+test('floating composer retains draft and reports send errors',async()=>{
+ const code=source.slice(source.indexOf('function openTimelineComposer('),source.indexOf("$('timelineComposeInput').addEventListener"));let reported=false;
+ const input={value:'',focus(){},setCustomValidity(s){this.error=s},reportValidity(){reported=true}},bubble={hidden:true,style:{},dataset:{}};
+ const elements={timelineComposeBubble:bubble,timelineComposeInput:input,timelineComposeSend:{},timelineComposeClose:{}};
+ const ctx={activeChannel:1,window:{innerWidth:1000,innerHeight:800},Math,Number,resizeMessageBubble(){},$:id=>elements[id],action:async()=>{throw Error('Radio still verifying')},refresh:async()=>{}};
+ vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:100,clientY:100});input.value='keep this';await elements.timelineComposeSend.onclick();assert.equal(input.value,'keep this');assert.equal(bubble.hidden,false);assert.equal(input.error,'Radio still verifying');assert.equal(reported,true);
 });
 test('double click on ruler never opens a composer',()=>{
  const code=source.slice(source.indexOf('function handleTimelineBackgroundClick('),source.indexOf("board.addEventListener('pointerdown'"));

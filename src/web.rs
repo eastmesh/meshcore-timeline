@@ -227,7 +227,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         let next = ids.len(); let id = *ids.entry(k).or_insert(next);
                         let chat = app.chats.get(&k);
                         let messages: Vec<_> = chat.into_iter().flat_map(|c| c.msgs.iter().rev().take(250)).map(|m| web_message(id, m)).collect();
-                        json!({"id":id,"name":app.chat_title(&k),"unread":chat.map_or(0,|c| c.unread),"messages":messages})
+                        json!({"id":id,"name":app.chat_title(&k),"confirmed":app.channel_confirmed(&ch.secret),"unread":chat.map_or(0,|c| c.unread),"messages":messages})
                     }).collect();
                     let contacts: Vec<_> = app.contacts.iter().filter_map(|c| {
                         let kind = contact_kind(c.kind)?;
@@ -239,7 +239,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         Some(json!({"id":id,"kind":kind,"name":app.chat_title(&key),"unread":chat.map_or(0,|c|c.unread),"messages":messages,"joined":remote.and_then(|r|r.logged_in).is_some(),"busy":remote.and_then(|r|r.busy),"login_error":remote.and_then(|r|r.login_error.as_deref())}))
                     }).collect();
                     let radio = app.me.as_ref().map(|m| json!({"name":m.name,"frequency":m.freq_khz,"bandwidth":m.bw_hz,"sf":m.sf,"cr":m.cr,"power":m.tx_power,"maxPower":m.max_tx_power,"lat":m.lat,"lon":m.lon,"repeat":app.device.as_ref().and_then(|d| d.repeat),"clock":app.device_clock.map(|(t,_)|t)}));
-                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channels":channels,"contacts":contacts,"radio":radio,"remembered":saved.is_some(),"limit":crate::proto::MAX_TEXT_LEN.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
+                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channelSyncReady":app.channel_sync_ready(),"channels":channels,"contacts":contacts,"radio":radio,"remembered":saved.is_some(),"limit":crate::proto::MAX_TEXT_LEN.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
                 }
                 "/api/settings" if app.connected() => {
                     let device = app.device.as_ref();
@@ -308,6 +308,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                 match key {
                     ChatKey::Channel(secret) => {
                         if !app.channels.iter().any(|c|c.secret==secret) {return Err("Channel unavailable");}
+                        if !app.channel_confirmed(&secret) {return Err("Channel is cached but not confirmed by the radio; verification will retry automatically");}
                         limit=limit.saturating_sub(app.me.as_ref().unwrap().name.len()+2);
                     }
                     ChatKey::Contact(pk) if contact.is_some_and(|c|c.kind==crate::proto::ADV_ROOM) => {

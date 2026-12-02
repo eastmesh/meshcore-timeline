@@ -6,7 +6,35 @@ use crate::util::{hex, unhex};
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+fn channel_cache_path(dir: &Path, pubkey: &[u8; 32]) -> PathBuf {
+    dir.join(format!("channels-{}.json", hex(pubkey)))
+}
+fn load_channels_at(dir: &Path, pubkey: &[u8; 32]) -> Vec<crate::app::Channel> {
+    let data = std::fs::read(channel_cache_path(dir, pubkey)).ok().filter(|b| b.len() <= 262_144);
+    let Some(values) = data.and_then(|b| serde_json::from_slice::<Vec<serde_json::Value>>(&b).ok()) else { return Vec::new() };
+    values.into_iter().filter_map(|v| Some(crate::app::Channel {
+        idx: u8::try_from(v.get("idx")?.as_u64()?).ok()?,
+        name: v.get("name")?.as_str()?.to_owned(),
+        secret: unhex(v.get("secret")?.as_str()?)?.try_into().ok()?,
+    })).collect()
+}
+fn save_channels_at(dir: &Path, pubkey: &[u8; 32], channels: &[crate::app::Channel]) -> std::io::Result<()> {
+    let path = channel_cache_path(dir, pubkey);
+    let temp = path.with_extension("tmp");
+    let records: Vec<_> = channels.iter().map(|c| serde_json::json!({"idx":c.idx,"name":c.name,"secret":hex(&c.secret)})).collect();
+    let bytes = serde_json::to_vec(&records)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+    let mut file = options.open(&temp)?;
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; file.set_permissions(std::fs::Permissions::from_mode(0o600))?; }
+    file.write_all(&bytes)?; file.sync_all()?; drop(file);
+    std::fs::rename(temp, path)
+}
+pub fn load_channels(pubkey: &[u8; 32]) -> Vec<crate::app::Channel> { load_channels_at(&crate::util::data_dir(), pubkey) }
+pub fn save_channels(pubkey: &[u8; 32], channels: &[crate::app::Channel]) -> std::io::Result<()> { save_channels_at(&crate::util::data_dir(), pubkey, channels) }
 
 fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "")
@@ -264,6 +292,21 @@ mod tests {
         assert_eq!(next, 6);
     }
 
+    #[test]
+    fn channel_cache_survives_reload_and_is_scoped_by_radio() {
+        let dir = std::env::temp_dir().join(format!("mc-channel-cache-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = [1; 32]; let b = [2; 32];
+        let channels = vec![crate::app::Channel { idx: 3, name: "#field".into(), secret: [9; 16] }];
+        save_channels_at(&dir, &a, &channels).unwrap();
+        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; assert_eq!(std::fs::metadata(channel_cache_path(&dir, &a)).unwrap().permissions().mode() & 0o777, 0o600); }
+        let loaded = load_channels_at(&dir, &a);
+        assert_eq!(loaded.len(), 1); assert_eq!(loaded[0].idx, 3); assert_eq!(loaded[0].name, "#field"); assert_eq!(loaded[0].secret, [9; 16]);
+        assert!(load_channels_at(&dir, &b).is_empty());
+        save_channels_at(&dir, &a, &[]).unwrap(); assert!(load_channels_at(&dir, &a).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn escaping() {
         let s = "a\tb\nc\\d";
