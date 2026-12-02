@@ -15,5 +15,6 @@ test('time scale is hard limited and adjusted by a slider in the ruler',()=>{
 });
 test('ruler ticks are timestamp anchored and move in live mode',()=>{
  assert.match(app,/data-tick-time|dataset\.tickTime/);
- assert.match(app,/tickTime.*start|start.*tickTime/);
+ assert.match(app,/function positionRulerTicks\(lane,at=start\)/);
+ assert.match(app,/tickTime\s*-\s*at/);
 });

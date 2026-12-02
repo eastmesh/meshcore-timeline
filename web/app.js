@@ -55,7 +55,7 @@ let data = [
 const MIN_TIME_SPAN=60, MAX_TIME_SPAN=86400;
 let mode = 'timeline', start = 0, span = 600, latest = 600, selected = null, followLive = true, liveTrack = false, liveFrame = 0, liveLastSecond = -1, liveMarkerFraction = .5;
 let cueTime=null, cueMessageKey=null, playheadTime=null, playbackRunning=false, playbackQueue=[], playbackIndex=-1, playbackTimer=0;
-let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0;
+let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0, playbackRulerFrame=0;
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
@@ -99,6 +99,7 @@ function updateZoomLevel() {
   slider.setAttribute('aria-valuetext',zoomLabel(span));
 }
 let activeChannel = 0;
+let readerMessage=null, readerAutoMention='', readerSwipe=null;
 const contacts = new Map();
 const trackKind = id => contacts.get(id)?.kind || 'channel';
 const messageKey = m => `${trackKey(trackKind(m[0]),m[0])}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
@@ -278,8 +279,10 @@ function syncComposer() {
   $('roomResync').disabled=!radioReady || !!c?.busy;
   if (room) $('roomStatus').textContent=radioReady ? (c.busy || (c.joined ? 'Logged in' : c.login_error || 'Not logged in')) : 'Companion disconnected';
   $('destination').textContent = title(channel()) || 'No conversation';
-  $('draft').value = drafts[channel()] || '';
+  const draftValue=drafts[channel()] || '';
+  if($('draft').value!==draftValue) $('draft').value=draftValue;
   $('draft').disabled = $('composer').querySelector('button').disabled = live && !(radioReady && title(channel()) && (c?.kind!=='room' || c.joined));
+  syncReaderReplyHint();
 }
 function selectTrack(i, redraw=true) {
   if (activeChannel !== i) $('roomPassword').value='';
@@ -368,7 +371,7 @@ function setRulerPosition(time) {
   if(playbackRunning) pausePlayback();
   followLive=false;liveTrack=false;syncTrackingControls();
   cueTime=time;cueMessageKey=null;playheadTime=time;selected=null;playbackQueue=[];playbackIndex=-1;
-  $('reader').hidden=true;$('timelineNotice').hidden=true;timeline();
+  closeReader(false);$('timelineNotice').hidden=true;timeline();
 }
 function setCuePoint() {
   if(playbackRunning) pausePlayback();
@@ -455,7 +458,7 @@ function togglePlayback() {
 function stopPlayback() {
   if(playbackTimer){clearInterval(playbackTimer);playbackTimer=0;}
   playbackRunning=false;playbackQueue=[];playbackIndex=-1;playheadTime=cueTime;selected=null;
-  $('reader').hidden=true;$('timelineNotice').hidden=true;
+  closeReader(false);$('timelineNotice').hidden=true;
   timeline();syncPlaybackControls();
 }
 function seekPlayback(direction) {
@@ -482,16 +485,68 @@ function inspect(group, message) {
 }
 function read(group, message) {
   selected = message;
-  $('reader').hidden = true;
-  $('detail').textContent = message ? `${title(message[0])} · ${message[2]} · ${clock(message[1])}` : `${title(group[0][0])} · ${group.length} messages`;
-  $('body').textContent = message ? message[3] : '';
-  $('reply').hidden = !message;
-  $('choices').replaceChildren(...(!message ? group.map(m => {
-    const b = element('button',`${clock(m[1])} · ${m[2]} · ${m[3].slice(0, 45)}`);
-    b.onclick = () => { inspect(group,m); }; return b;
-  }) : []));
   for (const b of $('board').querySelectorAll('.clip')) b.setAttribute('aria-current', String(b.messages.includes(selected)));
   updateMessageNav();
+}
+function readerAdjacentMessage(messages,current,direction) {
+  if(!current || !direction) return null;
+  const list=messages.filter(m=>m[0]===current[0]).sort((a,b)=>a[1]-b[1] || (a[4]??0)-(b[4]??0));
+  const index=list.findIndex(m=>m===current || (m[4]!=null && current[4]!=null && m[4]===current[4]));
+  return index<0 ? null : list[index+direction] || null;
+}
+function readerSwipeDirection(dx,dy) {
+  return Math.abs(dx)>=50 && Math.abs(dx)>Math.abs(dy)*1.3 ? (dx<0?1:-1) : 0;
+}
+function readerHasReplyText(text,prefix) {
+  return !!(prefix && text.startsWith(prefix) ? text.slice(prefix.length) : text).trim();
+}
+function readerReplyDraft(text,previousPrefix,author,kind,outgoing) {
+  if(previousPrefix && text.startsWith(previousPrefix)) text=text.slice(previousPrefix.length);
+  const prefix=kind!=='dm' && !outgoing && author && author!=='You' ? `@[${author}] ` : '';
+  return prefix && !text.startsWith(prefix) ? {text:prefix+text,autoPrefix:prefix} : {text,autoPrefix:''};
+}
+function updateReaderReplyDraft() {
+  if(!readerMessage || $('readerComposer').hidden) return;
+  const [id,,author]=readerMessage;
+  const outgoing=readerMessage[7] ?? (!live && author==='You');
+  const next=readerReplyDraft(drafts[id] || '',readerAutoMention,author,trackKind(id),outgoing);
+  drafts[id]=next.text;readerAutoMention=next.autoPrefix;
+  syncComposer();
+}
+function syncReaderReplyHint() {
+  if(!readerMessage || $('readerComposer').hidden) return;
+  const id=readerMessage[0];
+  const contact=contacts.get(id);
+  $('readerReplyHint').textContent=live && !radioReady ? 'Companion disconnected.' : contact?.kind==='room' && !contact.joined ? 'Log into the room in Chat before sending.' : trackKind(id)==='dm' ? `Reply privately to ${title(id)}.` : `Reply in ${title(id)}; channel messages are visible to its members.`;
+}
+function renderMessageReader() {
+  if(!readerMessage) return;
+  const [id,time,author,text]=readerMessage;
+  $('readerChannel').textContent=title(id) || 'Conversation';
+  $('detail').textContent=`${author} · ${clock(time)}`;
+  $('body').textContent=text ?? '';
+  $('readerPrevious').disabled=!readerAdjacentMessage(data,readerMessage,-1);
+  $('readerNext').disabled=!readerAdjacentMessage(data,readerMessage,1);
+}
+function openMessageReader(message) {
+  if(!message) return;
+  readerMessage=message;readerAutoMention='';selected=message;
+  const previousStart=start;
+  selectTrack(message[0],false);
+  start=previousStart;
+  for(const clip of $('board').querySelectorAll('.clip')) clip.setAttribute('aria-current',String(clip.messages.includes(message)));
+  renderMessageReader();
+  if(!$('reader').open) $('reader').showModal();
+  syncReaderViewport();
+}
+function navigateMessageReader(direction) {
+  const next=readerAdjacentMessage(data,readerMessage,direction);
+  if(!next) return;
+  readerMessage=next;selected=next;
+  for(const clip of $('board').querySelectorAll('.clip')) clip.setAttribute('aria-current',String(clip.messages.includes(next)));
+  updateMessageNav();
+  updateReaderReplyDraft();renderMessageReader();
+  $('readerMessageArea').scrollTop=0;
 }
 function trackMatchesSearch(track,query) {
   if(!query) return true;
@@ -502,11 +557,11 @@ function rulerTickStep(width) {
   const raw=span/desired;
   return [1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400].find(n=>n>=raw);
 }
-function renderRulerTicks(lane) {
-  const step=rulerTickStep(lane.clientWidth),base=Math.floor(start/step)*step;
+function renderRulerTicks(lane,at=start) {
+  const step=rulerTickStep(lane.clientWidth),base=Math.floor(at/step)*step;
   lane.dataset.tickBase=String(base);lane.dataset.tickStep=String(step);lane.dataset.tickSpan=String(span);lane.dataset.tickTimeFormat=timeFormat;
   const nodes=[];
-  for(let t=base;t<=start+span+step;t+=step) {
+  for(let t=base;t<=at+span+step;t+=step) {
     for(let part=0;part<4;part++) {
       const tickTime=t+part*step/4;
       const tick=element(part?'span':'time',part?'':tickLabel(tickTime),'tick '+(part?'ruler-minor':'ruler-major'));
@@ -517,16 +572,26 @@ function renderRulerTicks(lane) {
   }
   if(liveTrack){const now=element('time','NOW','tick now-marker');now.setAttribute('aria-label','Live edge now');nodes.push(now);}
   lane.replaceChildren(...nodes);
-  positionRulerTicks(lane);
+  positionRulerTicks(lane,at);
 }
-function syncRulerTicks(lane) {
-  const step=rulerTickStep(lane.clientWidth),base=Math.floor(start/step)*step;
-  if(Number(lane.dataset.tickBase)!==base || Number(lane.dataset.tickStep)!==step || Number(lane.dataset.tickSpan)!==span || lane.dataset.tickTimeFormat!==timeFormat || !!lane.querySelector('.now-marker')!==liveTrack) renderRulerTicks(lane);
-  else positionRulerTicks(lane);
+function syncRulerTicks(lane,at=start) {
+  const step=rulerTickStep(lane.clientWidth),base=Math.floor(at/step)*step;
+  if(Number(lane.dataset.tickBase)!==base || Number(lane.dataset.tickStep)!==step || Number(lane.dataset.tickSpan)!==span || lane.dataset.tickTimeFormat!==timeFormat || !!lane.querySelector('.now-marker')!==liveTrack) renderRulerTicks(lane,at);
+  else positionRulerTicks(lane,at);
 }
-function positionRulerTicks(lane) {
+function timelineGridGeometry(start,span,width,step) {
+  return {spacing:width*step/span,offset:width*(Math.floor(start/step)*step-start)/span};
+}
+function positionRulerTicks(lane,at=start) {
+  const width=lane.clientWidth;
+  if(width) {
+    const {spacing,offset}=timelineGridGeometry(at,span,width,rulerTickStep(width));
+    const board=$('board');
+    board.style.setProperty('--timeline-grid-spacing',`${spacing}px`);
+    board.style.setProperty('--timeline-grid-offset',`${offset}px`);
+  }
   for(const tick of lane.querySelectorAll('[data-tick-time]')) {
-    const tickTime=Number(tick.dataset.tickTime),fraction=(tickTime-start)/span;
+    const tickTime=Number(tick.dataset.tickTime),fraction=(tickTime-at)/span;
     tick.style.left=`${fraction*100}%`;
     tick.classList.toggle('edge-right',fraction>.9);
     tick.hidden=fraction<0 || fraction>1;
@@ -684,7 +749,7 @@ function timeline() {
       b.onclick=()=>{
         for(const clip of lane.querySelectorAll('.clip')) clip.style.zIndex=String(20+Number(clip.dataset.stack||0));
         b.style.zIndex='10000';
-        inspect([m],m);
+        openMessageReader(m);
       };
       clipFragment.append(b);
       (stackClips[stack] ||= []).push(b);
@@ -720,6 +785,26 @@ function timeline() {
   $('trackHeightLevel').title=`Track height ${trackHeightScale}×; time scale unchanged`;
   updateTrackVisibilityControls();
   if(liveTrack) scheduleLiveFrame();
+  else schedulePlaybackRulerFrame();
+}
+function schedulePlaybackRulerFrame() {
+  if(playbackRunning && playbackSpeed!=='jump' && mode==='timeline' && !playbackRulerFrame) playbackRulerFrame=requestAnimationFrame(updatePlaybackRulerFrame);
+}
+function updatePlaybackRulerFrame(now=performance.now()) {
+  playbackRulerFrame=0;
+  if(!playbackRunning || playbackSpeed==='jump' || mode!=='timeline' || liveTrack) {
+    if(mode==='timeline' && !liveTrack) {
+      const ruler=$('board').querySelector('.row:first-child .lane');
+      if(ruler) syncRulerTicks(ruler,start);
+    }
+    return;
+  }
+  let time=playbackClockTime+(now-playbackClockAt)/1000*Number(playbackSpeed);
+  const last=playbackQueue.at(-1);
+  if(last) time=Math.min(time,last[1]);
+  const ruler=$('board').querySelector('.row:first-child .lane');
+  if(ruler) syncRulerTicks(ruler,time-span/2);
+  playbackRulerFrame=requestAnimationFrame(updatePlaybackRulerFrame);
 }
 function scheduleLiveFrame() {
   if(liveTrack && mode==='timeline' && !liveFrame) liveFrame=requestAnimationFrame(updateLiveFrame);
@@ -757,7 +842,13 @@ function updateLiveFrame() {
   }
   liveFrame=requestAnimationFrame(updateLiveFrame);
 }
+function moveComposerTo(host) {
+  const composer=$('composer'),notice=$('demoNotice');
+  if(composer.parentElement!==host) host.append(composer);
+  if(notice.parentElement!==host) host.append(notice);
+}
 function view(next) {
+  if(next!=='timeline') closeReader(false);
   mode = next;
   if(mode==='chat') $('messages').before($('roomControls'));
   if(mode==='timeline') $('timelineComposer').prepend($('roomControls'));
@@ -765,7 +856,8 @@ function view(next) {
     $(name).hidden = name !== mode;
     $(`${name}Tab`).setAttribute('aria-pressed',String(name === mode));
   }
-  $(mode === 'chat' ? 'chatComposer' : 'timelineComposer').append($('composer'), $('demoNotice'));
+  const composerHost=mode==='timeline' && $('reader').open && !$('readerComposer').hidden ? $('readerComposer') : $(mode === 'chat' ? 'chatComposer' : 'timelineComposer');
+  moveComposerTo(composerHost);
   if(mode === 'chat') chat(); else { syncComposer(); timeline(); }
 }
 $('chatTab').onclick = () => view('chat');
@@ -787,7 +879,12 @@ $('newChatTarget').onchange = () => { if($('newChatTarget').value!=='') openConv
 $('search').oninput = sidebar;
 $('draft').oninput = () => { drafts[channel()] = $('draft').value; };
 $('composer').onsubmit = async e => {
-  e.preventDefault(); const text = (drafts[channel()] || '').trim(); if (!text) return;
+  e.preventDefault();
+  const draftText=drafts[channel()] || '';
+  if($('reader').open && readerMessage?.[0]===channel() && !readerHasReplyText(draftText,readerAutoMention)) {
+    $('readerReplyHint').textContent='Enter a reply before sending.';return;
+  }
+  const text=draftText.trim(); if (!text) return;
   const draft=$('draft');
   if(!$('draft').disabled) draft.focus({preventScroll:true});
   if (live) {
@@ -947,26 +1044,78 @@ window.addEventListener('resize',()=>{
   else if(mode==='timeline') {const ruler=$('board').querySelector('.row:first-child .lane');if(ruler) renderRulerTicks(ruler);}
   if(!liveTrack && !Number.isFinite(playheadTime)) updateTimeReadout();
 });
-$('reply').onclick = () => {
-  if (!selected) return;
-  const [i,,author] = selected, mention = `@[${author}] `;
-  activeChannel = i;
-  if(author !== 'You' && !(drafts[i] || '').startsWith(mention)) drafts[i] = mention + (drafts[i] || '');
-  view('chat'); $('draft').focus();
-};
-function closeReader() {
-  if ($('reader').hidden) return;
-  const anchor = $('board').querySelector('[aria-current="true"]');
-  $('reader').hidden = true; selected = null; timeline();
-  if (anchor) [...$('board').querySelectorAll('.clip')].find(b => b.messages[0] === anchor.messages[0])?.focus();
-  else $('board').focus();
+function syncReaderViewport() {
+  const reader=$('reader'),viewport=window.visualViewport;
+  const mobile=window.matchMedia('(max-width:680px), (max-height:500px) and (orientation:landscape)').matches;
+  const props=['--reader-visible-top','--reader-visible-left','--reader-visible-width','--reader-visible-height'];
+  if(!reader.open || !mobile || !viewport || !viewport.width || !viewport.height) {
+    for(const prop of props) reader.style.removeProperty(prop);
+    reader.classList.remove('reader-keyboard');
+    return;
+  }
+  const values=[viewport.offsetTop,viewport.offsetLeft,viewport.width,viewport.height];
+  props.forEach((prop,i)=>reader.style.setProperty(prop,`${values[i]}px`));
+  reader.classList.toggle('reader-keyboard',document.activeElement===$('draft') && (viewport.height<280 || viewport.height<window.innerHeight*.75));
 }
-$('close').onclick = closeReader;
+$('reply').onclick = () => {
+  if(!readerMessage) return;
+  $('readerComposer').hidden=false;
+  moveComposerTo($('readerComposer'));
+  $('reply').setAttribute('aria-expanded','true');
+  updateReaderReplyDraft();
+  if(!$('draft').disabled) $('draft').focus({preventScroll:true});
+};
+$('readerPrevious').onclick=()=>navigateMessageReader(-1);
+$('readerNext').onclick=()=>navigateMessageReader(1);
+function closeReader(restoreFocus=true) {
+  const reader=$('reader');
+  if(!reader.open) return;
+  const message=readerMessage;
+  if(message && readerAutoMention && !readerHasReplyText(drafts[message[0]] || '',readerAutoMention)) {
+    const current=drafts[message[0]] || '';
+    if(current.startsWith(readerAutoMention)) drafts[message[0]]=current.slice(readerAutoMention.length);
+  }
+  reader.close();
+  syncReaderViewport();
+  moveComposerTo($('timelineComposer'));
+  $('readerComposer').hidden=true;
+  $('reply').setAttribute('aria-expanded','false');
+  readerMessage=null;readerAutoMention='';readerSwipe=null;
+  syncComposer();
+  if(restoreFocus) {
+    const anchor=[...$('board').querySelectorAll('.clip')].find(b=>b.messages.some(m=>m===message || (message && m[0]===message[0] && m[4]!=null && m[4]===message[4])));
+    (anchor || $('board')).focus({preventScroll:true});
+  }
+}
+$('close').onclick=()=>closeReader();
+$('reader').addEventListener('cancel',e=>{e.preventDefault();closeReader();});
+$('readerMessageArea').addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch') readerSwipe={id:e.pointerId,x:e.clientX,y:e.clientY};
+});
+$('readerMessageArea').addEventListener('pointerup',e=>{
+  if(readerSwipe?.id!==e.pointerId) return;
+  const direction=readerSwipeDirection(e.clientX-readerSwipe.x,e.clientY-readerSwipe.y);
+  readerSwipe=null;
+  if(direction) navigateMessageReader(direction);
+});
+$('readerMessageArea').addEventListener('pointercancel',()=>{readerSwipe=null;});
+window.visualViewport?.addEventListener('resize',syncReaderViewport);
+window.visualViewport?.addEventListener('scroll',syncReaderViewport);
+window.addEventListener('resize',syncReaderViewport);
+$('draft').addEventListener('focus',syncReaderViewport);
+$('draft').addEventListener('blur',syncReaderViewport);
 function keyboardTargetIsTextEntry(target) {
   return target instanceof HTMLElement && (target.matches('input,textarea,select,[contenteditable="true"]') || target.closest('input,textarea,select,[contenteditable="true"]'));
 }
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape' && mode==='timeline') { closeReader(); return; }
+  if($('reader').open) {
+    if(e.key==='Escape') {e.preventDefault();closeReader();return;}
+    if(!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !keyboardTargetIsTextEntry(e.target)) {
+      if(e.key==='ArrowLeft'){e.preventDefault();navigateMessageReader(-1);}
+      else if(e.key==='ArrowRight'){e.preventDefault();navigateMessageReader(1);}
+    }
+    return;
+  }
   if(mode!=='timeline' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || keyboardTargetIsTextEntry(e.target)) return;
   if(e.code==='Space' && e.target instanceof Element && e.target.closest('button')) return;
   if(e.code==='Space') { e.preventDefault(); togglePlayback(); return; }
@@ -997,7 +1146,7 @@ async function refresh() {
     const response = await fetch('/api/state',{cache:'no-store'});
     if (!response.ok) throw Error('Radio server unavailable');
     const state = await response.json();
-    if (!live) { live=true; latest=Math.floor(Date.now()/1000); start=latest-span*.82; selected=null; $('reader').hidden=true; drafts.fill(''); }
+    if (!live) { live=true; latest=Math.floor(Date.now()/1000); start=latest-span*.82; selected=null; closeReader(false); drafts.fill(''); }
     $('liveToggle').disabled=!live;
     $('connection').textContent=state.connection;
     $('connectionDetail').textContent=state.connection;
@@ -1024,12 +1173,16 @@ async function refresh() {
     $('demoNotice').textContent=radioReady ? `${byteLimit} UTF-8 bytes maximum` : 'Connect a companion to send and receive.';
     const next=JSON.stringify([state.channels,state.contacts]);
     if (next!==signature) {
-      const prior=selected;
+      const prior=selected, priorReader=readerMessage;
       channels.length=0;
       state.channels.forEach(ch=>{channels[ch.id]=ch.name;});
       contacts.clear(); (state.contacts||[]).forEach(c=>contacts.set(c.id,c));
       data=[...state.channels,...contacts.values()].flatMap(ch=>ch.messages).sort((a,b)=>a[1]-b[1] || a[4]-b[4]);
-      if (prior) {selected=data.find(m=>m[0]===prior[0] && m[4]===prior[4]) || null; if (!selected) $('reader').hidden=true;}
+      if (prior) selected=data.find(m=>m[0]===prior[0] && m[4]===prior[4]) || null;
+      if (priorReader) {
+        const refreshedReader=data.find(m=>m[0]===priorReader[0] && m[4]===priorReader[4]);
+        if(refreshedReader) {readerMessage=refreshedReader;renderMessageReader();} else closeReader(false);
+      }
       if (!title(activeChannel)) activeChannel=state.channels[0]?.id ?? contacts.keys().next().value ?? 0;
       view(mode);
       signature=next;

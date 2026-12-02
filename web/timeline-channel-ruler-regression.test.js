@@ -12,5 +12,6 @@ test('ruler refreshes when the clock format changes',()=>{
 });
 test('ruler panning does not animate out of sync with clips',()=>{
  assert.match(html,/#board \.row:first-child \.lane \.tick\s*\{\s*transition\s*:\s*none/);
- assert.match(html,/\.playback-ruler \.tick\s*\{\s*transition\s*:\s*left/);
+ assert.match(html,/\.playback-ruler \.tick\s*\{\s*transition\s*:\s*none/);
+ assert.match(app,/requestAnimationFrame\(updatePlaybackRulerFrame\)/);
 });
