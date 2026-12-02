@@ -2,10 +2,14 @@
 
 A standalone program for making your own Farscape themes and layouts. Nothing else needs to be installed: no Node, no source checkout, no terminal.
 
+## Download
+
+Download the latest [GitHub release](https://github.com/eastmesh/meshcore-timeline/releases/latest). It includes a Windows x86_64 ZIP and a Linux Mint 21+ x86_64 tarball. The Linux build is produced on Ubuntu 22.04 for compatibility with Linux Mint 21 and newer.
+
 ## For users
 
 1. **Windows:** unzip `farscape-theme-editor-…-windows-x86_64.zip` and double-click `farscape-theme-editor.exe`. A console window opens and stays open while the editor runs; close it to quit. If SmartScreen warns, choose *More info → Run anyway* (the program is unsigned).
-   **Linux Mint / Ubuntu:** extract the release archive, then right-click `farscape-theme-editor` → *Run*, or run `./farscape-theme-editor` in a terminal. (If the file manager only offers to open it as text, tick *Allow executing as program* in the file's Properties → Permissions.)
+   **Linux Mint 21+ (64-bit):** extract `farscape-theme-editor-…-linux-x86_64.tar.gz`, then right-click `farscape-theme-editor` → *Run*, or run `./farscape-theme-editor` in a terminal. (If the file manager only offers to open it as text, tick *Allow executing as program* in the file's Properties → Permissions.)
 2. Your browser opens the editor. Farscape separates the **look** of the interface from its **colours**, and so does the editor:
    - **Colour schemes** are palettes (17 colours, dark or light). They appear in Farscape's *Color scheme* menu.
    - **Theme styles** are shape and layout: corner radii, sizes, fonts, shadows, plus any element edits and icon swaps you make. They appear in Farscape's *Theme style* menu.
