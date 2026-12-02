@@ -18,8 +18,7 @@ test('old vertical zoom preferences migrate to comparable line counts',()=>{
  assert.equal(migrate(.5),1);assert.equal(migrate(.75),4);assert.equal(migrate(1),5);assert.equal(migrate(3),15);
 });
 test('vertical zoom controls change line count, not the horizontal time scale',()=>{
- assert.match(app,/trackHeightLines\s*\+\s*1/);
- assert.match(app,/trackHeightLines\s*-\s*1/);
+ assert.match(app,/trackHeightSlider.*oninput/);
  assert.match(app,/trackHeightLines\s*=\s*5/);
  assert.match(app,/track-height-lines\.v2/);
  assert.match(app,/trackHeightLines\s*===\s*1/);

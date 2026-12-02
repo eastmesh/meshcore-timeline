@@ -232,8 +232,8 @@ function updateTrackHeightLabel() {
   $('trackHeightLevel').textContent=label;
   $('trackHeightLevel').title=`Track height ${label}; time scale unchanged`;
   $('trackHeightLevel').setAttribute('aria-label',`Track height: ${label}`);
-  $('heightOut').disabled=trackHeightLines<=1;
-  $('heightIn').disabled=trackHeightLines>=15;
+  $('trackHeightSlider').value=String(trackHeightLines);
+  $('trackHeightSlider').setAttribute('aria-valuetext',label);
 }
 function setTrackHeight(lines,persist=true) {
   if(!Number.isFinite(lines)) return;
@@ -1054,9 +1054,12 @@ $('controls').onclick = e => {
   if (op) timeline();
 };
 $('trackSearch').oninput = () => {invalidatePlaybackQueue();timeline();};
-$('heightIn').onclick=()=>setTrackHeight(trackHeightLines+1);
-$('heightOut').onclick=()=>setTrackHeight(trackHeightLines-1);
-$('heightReset').onclick=()=>setTrackHeight(5);
+$('trackHeightSlider').oninput=e=>setTrackHeight(Number(e.target.value));
+const fullscreenButton=$('fullscreenToggle');
+function updateFullscreenButton(){const active=!!document.fullscreenElement;fullscreenButton.setAttribute('aria-label',active?'Exit fullscreen':'Enter fullscreen');fullscreenButton.title=active?'Exit fullscreen':'Enter fullscreen';fullscreenButton.setAttribute('aria-pressed',String(active));}
+fullscreenButton.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(err){fullscreenButton.title=`Fullscreen unavailable: ${err.message}`;}};
+document.addEventListener('fullscreenchange',updateFullscreenButton);
+updateFullscreenButton();
 const board = $('board');
 board.addEventListener('scroll',()=>{if(!liveTrack && !Number.isFinite(playheadTime)) updateTimeReadout();},{passive:true});
 function panTimelinePixels(deltaPixels,width) {
@@ -1122,6 +1125,7 @@ function openTimelineComposer(channelId=activeChannel,point=null) {
   activeChannel=Number.isFinite(Number(channelId))?Number(channelId):activeChannel;
   if(point) {
     const bubble=$('timelineComposeBubble'),input=$('timelineComposeInput');
+    bubble.dataset.destination=String(activeChannel);
     bubble.hidden=false;
     bubble.style.left=`${Math.max(8,Math.min(window.innerWidth-300,point.clientX+8))}px`;
     bubble.style.top=`${Math.max(8,Math.min(window.innerHeight-70,point.clientY+8))}px`;
@@ -1134,17 +1138,12 @@ function openTimelineComposer(channelId=activeChannel,point=null) {
   $('draft').focus();
 }
 $('timelineComposeClose').onclick=()=>{$('timelineComposeBubble').hidden=true;};
-$('timelineComposeSend').onclick=async()=>{const input=$('timelineComposeInput'),text=input.value.trim();if(!text)return;try{await action('send',{destination:activeChannel,text});$('timelineComposeBubble').hidden=true;input.value='';await refresh();}catch{}};
+$('timelineComposeSend').onclick=async()=>{const input=$('timelineComposeInput'),text=input.value.trim();if(!text)return;try{await action('send',{destination:Number($('timelineComposeBubble').dataset.destination),text});$('timelineComposeBubble').hidden=true;input.value='';await refresh();}catch{}};
 $('timelineComposeInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('timelineComposeSend').click();}if(e.key==='Escape')$('timelineComposeClose').click();});
 document.addEventListener('click',e=>{const bubble=$('timelineComposeBubble');if(!bubble.hidden&&!bubble.contains(e.target)&&!e.target.closest('.lane'))bubble.hidden=true;});
-let timelineClickTimer=0;
 function handleTimelineBackgroundClick(lane,event) {
-  if(!singleClickEnabled && !doubleClickEnabled) return;
-  const time=lane.dataset.channel!==undefined ? start+Math.max(0,Math.min(1,(event.clientX-lane.getBoundingClientRect().left)/lane.clientWidth))*span : null;
-  const single=()=>{timelineClickTimer=0;if(time!==null)setRulerPosition(time);};
-  if(timelineClickTimer){clearTimeout(timelineClickTimer);timelineClickTimer=0;if(doubleClickEnabled){openTimelineComposer(lane.dataset.channel,event);return;}}
-  if(doubleClickEnabled) timelineClickTimer=setTimeout(()=>{if(singleClickEnabled)single();else timelineClickTimer=0;},280);
-  else if(singleClickEnabled) single();
+  const time=start+Math.max(0,Math.min(1,(event.clientX-lane.getBoundingClientRect().left)/lane.clientWidth))*span;
+  setRulerPosition(time);
 }
 board.addEventListener('pointerdown', e => {
   const handle=e.target.closest('.track-reorder');

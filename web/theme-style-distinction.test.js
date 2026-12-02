@@ -23,7 +23,7 @@ test('theme style cues decorate the toolbar without replacing accessible labels'
  assert.match(html,/html\[data-theme="studio80"\] \.timeline-toolbar::before/);
  assert.match(html,/html:root\[data-theme="studio80"\] #controls #playToggle::after/);
  assert.match(html,/html:root\[data-theme="studio80"\] #controls #playToggle\[aria-pressed=true\]::after/);
- for(const id of ['showAll','playToggle','liveToggle','heightOut']) assert.match(html,new RegExp(`id="${id}"[^>]*aria-label=`));
+ for(const id of ['showAll','playToggle','liveToggle','trackHeightSlider']) assert.match(html,new RegExp(`id="${id}"[^>]*aria-label=`));
 });
 test('toolbar controls remain in labeled semantic groups',()=>{
  const groups=[...html.matchAll(/<div class="control-group control-group--([^"]+)" role="group" aria-label="([^"]+)">([\s\S]*?)<\/div>/g)];
@@ -36,7 +36,7 @@ test('toolbar controls remain in labeled semantic groups',()=>{
  const ids=groups.map(([, , ,content])=>[...content.matchAll(/id="([^\"]+)"/g)].map(([,id])=>id));
  assert.deepEqual(ids,[
   ['timelineNewChat','showAll'],
-  ['heightOut','trackHeightLevel','heightReset','heightIn'],
+  ['trackHeightSlider','trackHeightLevel'],
   ['previousMessage','playheadClock','playheadTimeDisplay','playToggle','playbackSpeed','stopPlayback','nextMessage'],
   ['followToggle','liveToggle','exitTrackFocus']
  ]);

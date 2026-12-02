@@ -1,0 +1,3 @@
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const html=fs.readFileSync(__dirname+'/index.html','utf8');const js=fs.readFileSync(__dirname+'/app.js','utf8');
+test('track height uses a labelled range and fullscreen is available',()=>{assert.match(html,/id="trackHeightSlider"[^>]*type="range"/);assert.match(html,/id="fullscreenToggle"/);for(const id of ['heightOut','heightIn','heightReset'])assert.doesNotMatch(html,new RegExp(`id="${id}"`));assert.match(js,/requestFullscreen/);assert.match(js,/exitFullscreen/);});
+test('return controls sit at left edge of ruler lane outside zoom cell',()=>{assert.match(html,/\.ruler-collapse-controls\{position:sticky;left:8px/);});

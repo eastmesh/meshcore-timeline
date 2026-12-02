@@ -12,3 +12,17 @@ function harness(){
 }
 test('two empty track taps open floating composer after triple-tap window',()=>{const h=harness();h.tap();h.tap();assert.equal(h.opened.length,0);h.flush();assert.equal(h.opened.length,1);assert.equal(h.opened[0][0],'7');assert.equal(h.opened[0][1].clientX,40);});
 test('three track taps focus track without opening composer',()=>{const h=harness();h.tap();h.tap();h.tap();h.flush();assert.deepEqual(h.focused,['channel:7']);assert.equal(h.opened.length,0);});
+test('floating composer sends to its original track even after selection changes',async()=>{
+ const code=source.slice(source.indexOf('function openTimelineComposer('),source.indexOf("$('timelineComposeInput').addEventListener"));
+ const elements={timelineComposeBubble:{hidden:true,style:{},dataset:{}},timelineComposeInput:{value:'',focus(){}},timelineComposeSend:{},timelineComposeClose:{}};let sent;
+ const ctx={activeChannel:1,window:{innerWidth:1000,innerHeight:800},Math,Number,$:id=>elements[id],action:async(type,data)=>{sent=data},refresh:async()=>{}};
+ vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:100,clientY:100});ctx.activeChannel=2;elements.timelineComposeInput.value='hello';await elements.timelineComposeSend.onclick();assert.equal(sent.destination,7);
+});
+test('double click on ruler never opens a composer',()=>{
+ const code=source.slice(source.indexOf('function handleTimelineBackgroundClick('),source.indexOf("board.addEventListener('pointerdown'"));
+ let id=0,opened=0,positions=[]; const pending=new Map();
+ const ctx={singleClickEnabled:false,doubleClickEnabled:false,timelineClickTimer:0,start:0,span:100,setRulerPosition(t){positions.push(t)},openTimelineComposer(){opened++},setTimeout(fn){pending.set(++id,fn);return id},clearTimeout(n){pending.delete(n)}};
+ vm.createContext(ctx);vm.runInContext(code,ctx);
+ const lane={dataset:{},clientWidth:100,getBoundingClientRect:()=>({left:0})};
+ ctx.handleTimelineBackgroundClick(lane,{clientX:40});ctx.handleTimelineBackgroundClick(lane,{clientX:40});for(const fn of pending.values())fn();assert.equal(opened,0);assert.deepEqual(positions,[40,40]);
+});
