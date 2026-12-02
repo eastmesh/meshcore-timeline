@@ -60,7 +60,7 @@ const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
 let themeChoice=localStorage.getItem('themeChoice');
-if(!['modern','modern-light','original','original-light','logic','logic-light','mixer'].includes(themeChoice)) themeChoice='modern';
+if(!['modern','modern-light','original','original-light','logic','logic-light','mixer','aurora','aurora-light','field','field-light','amber','amber-light'].includes(themeChoice)) themeChoice='modern';
 document.documentElement.dataset.theme=themeChoice;
 let timeFormat=localStorage.getItem('timeFormat')==='12'?'12':'24';
 let clockLayout='seconds';
