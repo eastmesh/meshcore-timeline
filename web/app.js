@@ -725,7 +725,7 @@ function timeline() {
       picker.title=`Track color: ${label}`;picker.setAttribute('aria-label',`Track color: ${label}`);
       title.onclick=()=>selectTrack(i);
       header.addEventListener('click',e=>{if(!e.target.closest('button,input')) selectTrack(i);});
-      const colorButton=element('button','◉','track-color-button');
+      const colorButton=element('button','🎨','track-color-button');
       colorButton.type='button';colorButton.title=`Change track color: ${label}`;colorButton.setAttribute('aria-label',`Change track color: ${label}`);
       colorButton.onclick=e=>{e.stopPropagation();picker.click();};
       picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value,true));
@@ -1090,6 +1090,7 @@ function syncCollapseControlPlacement() {
 }
 let actionBubbleMessage=null;
 function closeMessageActionsBubble(){actionBubbleMessage=null;$('messageActionsBubble').hidden=true;}
+document.addEventListener('click',e=>{const bubble=$('messageActionsBubble');if(!bubble.hidden&&!bubble.contains(e.target))closeMessageActionsBubble();});
 function showMessageActionsBubble(message,clip){
   actionBubbleMessage=message;
   const bubble=$('messageActionsBubble'),rect=clip.getBoundingClientRect();

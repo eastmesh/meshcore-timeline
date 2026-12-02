@@ -48,6 +48,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /showMessageActionsBubble/);
   assert.match(source, /message-reply-compose/);
   assert.match(source, /messageActionCopy/);
+  assert.match(source, /messageActionsBubble[\s\S]*contains/);
   assert.match(source, /toolbar-collapsed/);
   assert.match(source, /function keyboardTargetIsTextEntry/);
   assert.match(source, /keyboardTargetIsTextEntry\(e\.target\)/);
