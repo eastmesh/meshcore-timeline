@@ -59,10 +59,12 @@ let playbackSpeed='jump', playbackClockAt=0, playbackClockTime=0;
 const drafts = ['', '', ''];
 const element = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
 let live = false, radioReady = false, byteLimit = 0;
-let themeChoice=localStorage.getItem('themeChoice');
+let themeChoice='modern';
+try { themeChoice=localStorage.getItem('themeChoice'); } catch {}
 if(!['modern','modern-light','original','original-light','logic','logic-light','mixer','aurora','aurora-light','field','field-light','amber','amber-light','studio80','studio80-light'].includes(themeChoice)) themeChoice='modern';
 document.documentElement.dataset.theme=themeChoice;
-let timeFormat=localStorage.getItem('timeFormat')==='12'?'12':'24';
+let timeFormat='24';
+try { if(localStorage.getItem('timeFormat')==='12') timeFormat='12'; } catch {}
 let clockLayout='seconds';
 try { const saved=localStorage.getItem('meshcore.timeline.clock-layout.v1'); if(['minutes','seconds','milliseconds'].includes(saved)) clockLayout=saved; } catch {}
 function playheadClockText(t) {
@@ -533,6 +535,15 @@ function positionRulerTicks(lane) {
   }
   const now=lane.querySelector('.now-marker');if(now) now.style.left=`${liveMarkerFraction*100}%`;
 }
+function revealLiveMarker(board,ruler) {
+  const viewport=board.getBoundingClientRect(),lane=ruler.getBoundingClientRect();
+  const header=ruler.previousElementSibling?.getBoundingClientRect();
+  const left=Math.max(viewport.left+board.clientLeft,header?.right ?? -Infinity);
+  const right=viewport.left+board.clientLeft+board.clientWidth;
+  if(right<=left || !lane.width) return;
+  const marker=lane.left+lane.width*liveMarkerFraction;
+  if(marker<left+16 || marker>right-16) board.scrollLeft+=marker-(left+right)/2;
+}
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
   board.classList.toggle('compact-tracks', trackHeightScale === .5 && !focusedTrackKey);
@@ -694,7 +705,8 @@ function timeline() {
       stackTop+=stackHeights[stack]+8;
     }
   });
-  board.scrollLeft=liveTrack?board.scrollWidth:left;
+  board.scrollLeft=left;
+  if(liveTrack) revealLiveMarker(board,ruler);
   board.scrollTop=top;
   if(followTargets.length) {
     void board.offsetWidth;
@@ -743,7 +755,6 @@ function updateLiveFrame() {
     liveLastSecond=second;
     if(clockLayout!=='milliseconds') updateTimeReadout(now);
   }
-  board.scrollLeft=board.scrollWidth;
   liveFrame=requestAnimationFrame(updateLiveFrame);
 }
 function view(next) {
@@ -1013,7 +1024,6 @@ async function refresh() {
     $('demoNotice').textContent=radioReady ? `${byteLimit} UTF-8 bytes maximum` : 'Connect a companion to send and receive.';
     const next=JSON.stringify([state.channels,state.contacts]);
     if (next!==signature) {
-      signature=next;
       const prior=selected;
       channels.length=0;
       state.channels.forEach(ch=>{channels[ch.id]=ch.name;});
@@ -1022,8 +1032,9 @@ async function refresh() {
       if (prior) {selected=data.find(m=>m[0]===prior[0] && m[4]===prior[4]) || null; if (!selected) $('reader').hidden=true;}
       if (!title(activeChannel)) activeChannel=state.channels[0]?.id ?? contacts.keys().next().value ?? 0;
       view(mode);
+      signature=next;
     } else syncComposer();
-  } catch(err) { if (live) { radioReady=false; syncComposer(); $('connection').textContent=err.message; $('connectionDetail').textContent=err.message; } }
+  } catch(err) { radioReady=false; syncComposer(); $('connection').textContent=err.message; $('connectionDetail').textContent=err.message; }
   finally { refreshing=false; }
 }
 async function devices() {
@@ -1048,7 +1059,7 @@ function selectSettingsPage(page) {
 }
 for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.onclick=()=>selectSettingsPage(tab.dataset.settingsTab);
 $('themeChoice').value=themeChoice;
-$('themeChoice').onchange=()=>{ themeChoice=$('themeChoice').value; localStorage.setItem('themeChoice',themeChoice); document.documentElement.dataset.theme=themeChoice; };
+$('themeChoice').onchange=()=>{ themeChoice=$('themeChoice').value; document.documentElement.dataset.theme=themeChoice; try{localStorage.setItem('themeChoice',themeChoice);}catch{} };
 for(const [id,attribute] of [['messageOutlines','messageOutlines'],['buttonOutlines','buttonOutlines']]) {
   let enabled=true;
   try { enabled=localStorage.getItem(id)!=='off'; } catch {}
@@ -1057,7 +1068,7 @@ for(const [id,attribute] of [['messageOutlines','messageOutlines'],['buttonOutli
 $('messageOutlines').onchange=()=>{const value=$('messageOutlines').checked?'on':'off';document.documentElement.dataset.messageOutlines=value;try{localStorage.setItem('messageOutlines',value);}catch{}};
 $('buttonOutlines').onchange=()=>{const value=$('buttonOutlines').checked?'on':'off';document.documentElement.dataset.buttonOutlines=value;try{localStorage.setItem('buttonOutlines',value);}catch{}};
 $('timeFormat').value=timeFormat;
-$('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; localStorage.setItem('timeFormat',timeFormat); updateSystemClock(); if(mode==='chat') chat(); else timeline(); };
+$('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; try{localStorage.setItem('timeFormat',timeFormat);}catch{} updateSystemClock(); if(mode==='chat') chat(); else timeline(); };
 $('transport').onchange=transport;
 $('settingsClose').onclick=()=> $('radio').close();
 $('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); selectSettingsPage(radioReady?($('radio').dataset.page||'radio'):'connection'); };

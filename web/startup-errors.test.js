@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
+const source=app.slice(app.indexOf("let signature = '', refreshing = false;"),app.indexOf('async function devices()'));
+function harness(fetchImpl,view) {
+ const elements=new Map();const element=id=>{if(!elements.has(id))elements.set(id,{textContent:'Loading…',hidden:false,value:'',dataset:{},querySelector:()=>({textContent:''}),querySelectorAll:()=>[]});return elements.get(id)};
+ const context={fetch:fetchImpl,view,document:{},$:element,live:false,latest:600,start:0,span:600,selected:null,activeChannel:0,drafts:[],radioReady:false,byteLimit:0,channels:[],contacts:new Map(),data:[],mode:'timeline',syncComposer(){},hardwareSettingsPage(){return false},selectSettingsPage(){},title(){return ''}};
+ runInNewContext(source,context);return {context,element};
+}
+test('initial API failure replaces loading with an actionable status',async()=>{
+ const {context,element}=harness(async()=>({ok:false}),()=>{});await context.refresh();
+ assert.equal(element('connection').textContent,'Radio server unavailable');
+ assert.equal(element('connectionDetail').textContent,'Radio server unavailable');
+});
+test('identical state is retried if its first render throws',async()=>{
+ let calls=0;const state={connection:'Connected',radio:null,remembered:false,limit:160,channels:[],contacts:[]};
+ const {context,element}=harness(async()=>({ok:true,json:async()=>state}),()=>{calls++;if(calls===1)throw Error('fixture render failed')});
+ await context.refresh();assert.equal(element('connection').textContent,'fixture render failed');await context.refresh();assert.equal(calls,2);
+});
