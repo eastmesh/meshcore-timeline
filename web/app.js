@@ -968,17 +968,21 @@ function view(next) {
 }
 $('chatTab').onclick = () => view('chat');
 $('timelineTab').onclick = () => view('timeline');
+const headerCollapseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18M8 12l4 4 4-4"/></svg>';
+const headerExpandIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18M8 16l4-4 4 4"/></svg>';
+const toolbarCollapseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>';
+const toolbarExpandIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>';
 $('collapseHeader').onclick=()=>{
   const collapsed=document.body.classList.toggle('header-collapsed');
   $('collapseHeader').setAttribute('aria-expanded',String(!collapsed));
-  $('collapseHeader').textContent=collapsed?'▣':'▣';
+  $('collapseHeader').innerHTML=collapsed?headerExpandIcon:headerCollapseIcon;
   $('collapseHeader').title=collapsed?'Expand header':'Collapse header';
   syncCollapseControlPlacement();
 };
 $('collapseToolbar').onclick=()=>{
   const collapsed=document.body.classList.toggle('toolbar-collapsed');
   $('collapseToolbar').setAttribute('aria-expanded',String(!collapsed));
-  $('collapseToolbar').textContent=collapsed?'☷':'☷';
+  $('collapseToolbar').innerHTML=collapsed?toolbarExpandIcon:toolbarCollapseIcon;
   $('collapseToolbar').title=collapsed?'Expand toolbar':'Collapse toolbar';
   syncCollapseControlPlacement();
 };
@@ -1085,10 +1089,10 @@ board.addEventListener('wheel', e => {
 }, {passive:false});
 let drag,reorderDrag;
 function syncCollapseControlPlacement() {
-  const rulerName=$('board').querySelector('.row:first-child .name');
-  if(!rulerName) return;
-  let host=rulerName.querySelector('.ruler-collapse-controls');
-  if(!host){host=element('span','','ruler-collapse-controls');rulerName.append(host);}
+  const rulerLane=$('board').querySelector('.row:first-child .lane');
+  if(!rulerLane) return;
+  let host=rulerLane.querySelector('.ruler-collapse-controls');
+  if(!host){host=element('span','','ruler-collapse-controls');rulerLane.append(host);}
   const headerTarget=document.body.classList.contains('header-collapsed')?host:$('headerCollapseSlot');
   const toolbarTarget=document.body.classList.contains('toolbar-collapsed')?host:$('toolbarCollapseSlot');
   headerTarget.append($('collapseHeader'));
@@ -1112,19 +1116,31 @@ $('messageActionReply').onclick=()=>{
   send.onclick=async()=>{const text=input.value.trim();if(!text)return;activeChannel=message[0];try{await action('send',{destination:message[0],text});closeMessageActionsBubble();await refresh();}catch{}};
   wrap.append(input,send);$('messageActionsBubble').replaceChildren(wrap);input.focus();
 };
-function openTimelineComposer(channelId=activeChannel) {
+function openTimelineComposer(channelId=activeChannel,point=null) {
   activeChannel=Number.isFinite(Number(channelId))?Number(channelId):activeChannel;
+  if(point) {
+    const bubble=$('timelineComposeBubble'),input=$('timelineComposeInput');
+    bubble.hidden=false;
+    bubble.style.left=`${Math.max(8,Math.min(window.innerWidth-300,point.clientX+8))}px`;
+    bubble.style.top=`${Math.max(8,Math.min(window.innerHeight-70,point.clientY+8))}px`;
+    input.value='';input.focus();
+    return;
+  }
   $('timelineComposer').hidden=false;
   moveComposerTo($('timelineComposer'));
   syncComposer();
-  if(!$('draft').disabled) $('draft').focus({preventScroll:true});
+  $('draft').focus();
 }
+$('timelineComposeClose').onclick=()=>{$('timelineComposeBubble').hidden=true;};
+$('timelineComposeSend').onclick=async()=>{const input=$('timelineComposeInput'),text=input.value.trim();if(!text)return;try{await action('send',{destination:activeChannel,text});$('timelineComposeBubble').hidden=true;input.value='';await refresh();}catch{}};
+$('timelineComposeInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('timelineComposeSend').click();}if(e.key==='Escape')$('timelineComposeClose').click();});
+document.addEventListener('click',e=>{const bubble=$('timelineComposeBubble');if(!bubble.hidden&&!bubble.contains(e.target)&&!e.target.closest('.lane'))bubble.hidden=true;});
 let timelineClickTimer=0;
 function handleTimelineBackgroundClick(lane,event) {
   if(!singleClickEnabled && !doubleClickEnabled) return;
   const time=lane.dataset.channel!==undefined ? start+Math.max(0,Math.min(1,(event.clientX-lane.getBoundingClientRect().left)/lane.clientWidth))*span : null;
   const single=()=>{timelineClickTimer=0;if(time!==null)setRulerPosition(time);};
-  if(timelineClickTimer){clearTimeout(timelineClickTimer);timelineClickTimer=0;if(doubleClickEnabled){openTimelineComposer(lane.dataset.channel);return;}}
+  if(timelineClickTimer){clearTimeout(timelineClickTimer);timelineClickTimer=0;if(doubleClickEnabled){openTimelineComposer(lane.dataset.channel,event);return;}}
   if(doubleClickEnabled) timelineClickTimer=setTimeout(()=>{if(singleClickEnabled)single();else timelineClickTimer=0;},280);
   else if(singleClickEnabled) single();
 }
@@ -1195,7 +1211,7 @@ function endDrag(e) {
         const tap={key:drag.trackKey,x:e.clientX,y:e.clientY,time:performance.now()};
         const same=lastTrackTap && tap.key===lastTrackTap.key && tap.time-lastTrackTap.time<500 && Math.hypot(tap.x-lastTrackTap.x,tap.y-lastTrackTap.y)<20;
         tap.count=same?lastTrackTap.count+1:1;lastTrackTap=tap.count===2?null:tap;
-        if(tap.count===2){openTimelineComposer(drag.channel);drag=undefined;return;}
+        if(tap.count===2){openTimelineComposer(drag.channel,e);drag=undefined;return;}
       }
       const tap={key:drag.trackKey,x:e.clientX,y:e.clientY,time:performance.now()};
       const same=lastTrackTap && tap.key && lastTrackTap.key===tap.key && tap.time-lastTrackTap.time<500 && Math.hypot(tap.x-lastTrackTap.x,tap.y-lastTrackTap.y)<20;

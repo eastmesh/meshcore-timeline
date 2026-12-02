@@ -74,7 +74,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /setTimeout\([^\n]*single/);
   assert.match(source, /b\.addEventListener\('dblclick'/);
   assert.match(source, /showMessageActionsBubble\(m,b\)/);
-  assert.match(source, /openTimelineComposer\(drag\.channel\)/);
+  assert.match(source, /openTimelineComposer\(drag\.channel,e\)/);
   assert.match(html, /height:0;padding:0/);
   assert.match(html, /title="Expand header"/);
   assert.match(html, /title="Expand toolbar"/);
