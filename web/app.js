@@ -18,7 +18,7 @@ const ADDED_TRACKS_STORAGE = 'meshcore.timeline.added-tracks.v1';
 let addedTimelineTracks=new Set();
 try { const saved=JSON.parse(localStorage.getItem(ADDED_TRACKS_STORAGE)||'[]'); if(Array.isArray(saved)) addedTimelineTracks=new Set(saved.filter(k=>typeof k==='string' && /^(channel|dm|room):[0-9]+$/.test(k))); } catch {}
 let trackColorOverrides = {}, hiddenTracks = new Set(), trackOrder=[], showAllOverride=false;
-let trackHeightLines=5, focusedTrackKey=null, lastTrackTap=null, lastTrackMobile=null, hideChannelNamesMobile=false;
+let trackHeightLines=5, focusedTrackKey=null, lastTrackTap=null, lastTrackMobile=null, hideChannelNamesMobile=false, trackTapTimer=0;
 function toggleTrackFocus(key) {
   focusedTrackKey=focusedTrackKey === key ? null : key;
   $('exitTrackFocus').hidden=!focusedTrackKey;
@@ -1209,18 +1209,21 @@ function endDrag(e) {
   if (drag?.id !== e.pointerId) return;
   if (e.type === 'pointerup' && !drag.moved && !drag.liveMarker) {
     if(drag.channel !== undefined) {
-      if(!drag.hasClip && doubleClickEnabled) {
-        const tap={key:drag.trackKey,x:e.clientX,y:e.clientY,time:performance.now()};
-        const same=lastTrackTap && tap.key===lastTrackTap.key && tap.time-lastTrackTap.time<500 && Math.hypot(tap.x-lastTrackTap.x,tap.y-lastTrackTap.y)<20;
-        tap.count=same?lastTrackTap.count+1:1;lastTrackTap=tap.count===2?null:tap;
-        if(tap.count===2){openTimelineComposer(drag.channel,e);drag=undefined;return;}
-      }
       const tap={key:drag.trackKey,x:e.clientX,y:e.clientY,time:performance.now()};
       const same=lastTrackTap && tap.key && lastTrackTap.key===tap.key && tap.time-lastTrackTap.time<500 && Math.hypot(tap.x-lastTrackTap.x,tap.y-lastTrackTap.y)<20;
+      if(!same && trackTapTimer){clearTimeout(trackTapTimer);trackTapTimer=0;}
       tap.count=same?lastTrackTap.count+1:1;
       lastTrackTap=tap.count===3?null:tap;
-      if(tap.count===3) { const key=tap.key; drag=undefined; toggleTrackFocus(key); }
-      else selectTrack(Number(drag.channel));
+      if(tap.count===3) {
+        if(trackTapTimer){clearTimeout(trackTapTimer);trackTapTimer=0;}
+        const key=tap.key; drag=undefined; toggleTrackFocus(key);
+      } else {
+        if(tap.count===2 && !drag.hasClip && doubleClickEnabled){
+          const channel=drag.channel,point={clientX:e.clientX,clientY:e.clientY};
+          trackTapTimer=setTimeout(()=>{trackTapTimer=0;lastTrackTap=null;openTimelineComposer(channel,point);},500);
+        }
+        selectTrack(Number(drag.channel));
+      }
     }
     else handleTimelineBackgroundClick(drag.lane,e);
   }

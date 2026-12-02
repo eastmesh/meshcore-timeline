@@ -610,7 +610,8 @@ body>header #collapseHeader{order:5;margin-left:auto}
 .track-color-button .palette-icon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 #collapseHeader,#collapseToolbar{display:inline-flex;align-items:center;justify-content:center}
 #collapseHeader svg,#collapseToolbar svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.ruler-collapse-controls{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:flex;gap:4px;z-index:5}
+#board .row:first-child .lane{overflow:visible}
+.ruler-collapse-controls{position:sticky;right:8px;top:50%;transform:translateY(-50%);display:flex;float:right;width:max-content;gap:4px;z-index:20}
 .timeline-compose-bubble{position:fixed;z-index:10002;display:flex;align-items:center;gap:5px;padding:6px;background:var(--theme-bubble,#20272b);border:1px solid var(--theme-border,#53616b);border-radius:10px;box-shadow:0 3px 12px #0008}
 .timeline-compose-bubble input{width:220px;max-width:55vw}.timeline-compose-bubble button{height:32px}.timeline-compose-bubble button:last-child{padding:2px 8px}
 #headerCollapseSlot,#toolbarCollapseSlot{display:inline-flex;align-items:center;gap:4px}
