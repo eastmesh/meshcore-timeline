@@ -26,7 +26,7 @@ test('preserves the existing timeline controls and track header layout', () => {
     assert.ok(html.includes(`id="${id}"`), id);
   }
   assert.equal((html.match(/id="trackSearch"/g)||[]).length,1);
-  assert.match(html, /<header><strong>Farscape<\/strong><input id="trackSearch"/);
+  assert.match(html, /<header id="pageHeader"><strong>Farscape<\/strong><input id="trackSearch"/);
   assert.match(html, /id="nextMessage"[\s\S]*?data-op="reset"/);
   assert.ok(html.includes('id="timelineChatDialog"'));
   assert.ok(html.includes('id="timelineChatTarget"'));
@@ -40,7 +40,10 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /start=now-span\*liveMarkerFraction/);
   assert.match(source, /liveMarkerFraction=Math\.max/);
   assert.match(source, /now\.style\.left=`\$\{liveMarkerFraction\*100\}%`/);
-  assert.match(html, /\.timeline-toolbar\{position:sticky;top:0;z-index:30/);
+  assert.match(html, /id="collapseHeader"/);
+  assert.match(html, /id="collapseToolbar"/);
+  assert.match(source, /header-collapsed/);
+  assert.match(source, /toolbar-collapsed/);
   assert.match(source, /function keyboardTargetIsTextEntry/);
   assert.match(source, /keyboardTargetIsTextEntry\(e\.target\)/);
   for (const key of ['j','k','l','t','arrowleft','arrowright','home','end','f']) assert.match(source, new RegExp(`key==='${key}'`));
@@ -55,6 +58,12 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(html, /id="themeStyle"/);
   assert.match(html, /id="colorScheme"/);
   assert.match(html, /id="showBottomComposer"/);
+  assert.match(html, /id="singleClickEnabled"/);
+  assert.match(html, /id="doubleClickEnabled"/);
+  assert.match(source, /singleClickEnabled/);
+  assert.match(source, /doubleClickEnabled/);
+  assert.match(source, /setTimeout\([^\n]*single/);
+  assert.match(source, /openTimelineComposer/);
   assert.match(html, /value="modern"/);
   assert.match(html, /value="standard-light"/);
   assert.match(source, /localStorage\.getItem\('themeChoice'\)/);
