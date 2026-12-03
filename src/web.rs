@@ -208,6 +208,9 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
             let asset: Option<(&str, &[u8])> = match path {
                 "/" => Some(("text/html; charset=utf-8", include_bytes!("../web/index.html"))),
                 "/app.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/app.js"))),
+                "/assets/farscape-wordmark.png" => Some(("image/png", include_bytes!("../web/assets/farscape-wordmark.png"))),
+                "/assets/farscape-icon-black.png" => Some(("image/png", include_bytes!("../web/assets/farscape-icon-black.png"))),
+                "/assets/farscape-icon-white.png" => Some(("image/png", include_bytes!("../web/assets/farscape-icon-white.png"))),
                 "/fonts/Lora-Variable.ttf" => Some(("font/ttf", include_bytes!("../assets/fonts/Lora-Variable.ttf"))),
                 "/fonts/Ubuntu-Light.ttf" => Some(("font/ttf", include_bytes!("../assets/fonts/Ubuntu-Light.ttf"))),
                 _ => None,

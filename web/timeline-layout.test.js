@@ -26,7 +26,7 @@ test('preserves the existing timeline controls and track header layout', () => {
     assert.ok(html.includes(`id="${id}"`), id);
   }
   assert.equal((html.match(/id="trackSearch"/g)||[]).length,1);
-  assert.match(html, /<header id="pageHeader"><strong>Farscape<\/strong><input id="trackSearch"/);
+  assert.match(html, /<header id="pageHeader"><strong><span class="brand-wordmark"[^>]*>Farscape<\/span><\/strong><input id="trackSearch"/);
   assert.match(html, /id="nextMessage"[\s\S]*?data-op="reset"/);
   assert.ok(html.includes('id="timelineChatDialog"'));
   assert.ok(html.includes('id="timelineChatTarget"'));
