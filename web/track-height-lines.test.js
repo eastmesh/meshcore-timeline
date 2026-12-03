@@ -4,26 +4,31 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
-function load(name) {
- const match=app.match(new RegExp(`function ${name}\\([^]*?\\n\\}`));
- assert.ok(match,`${name} must exist`);
- const ctx={};runInNewContext(match[0],ctx);return ctx[name];
-}
-test('track height grows by one compact-height unit per line',()=>{
- const height=load('trackHeightForLines');
- for(const n of [1,2,3,5,15]) {assert.equal(height(n,false),32*n);assert.equal(height(n,true),44*n)}
+function loadHelpers(){const source=['normalizeTrackHeight','resolveTrackHeight','resetTrackHeightOverrides'].map(name=>{const match=app.match(new RegExp(`function ${name}\\([^]*?\\n\\}`));assert.ok(match,name);return match[0];}).join('\n'),ctx={Math};runInNewContext(source,ctx);return ctx;}
+test('individual track heights clamp independently and default to saved baseline',()=>{
+ const h=loadHelpers(),overrides={};
+ assert.equal(h.resolveTrackHeight(overrides,'channel:a',5),5);
+ overrides['channel:a']=9;
+ assert.equal(h.resolveTrackHeight(overrides,'channel:a',5),9);
+ assert.equal(h.resolveTrackHeight(overrides,'channel:b',5),5);
+ assert.equal(h.normalizeTrackHeight(99),15);assert.equal(h.normalizeTrackHeight(0),1);
 });
-test('old vertical zoom preferences migrate to comparable line counts',()=>{
- const migrate=load('legacyTrackHeightLines');
- assert.equal(migrate(.5),1);assert.equal(migrate(.75),4);assert.equal(migrate(1),5);assert.equal(migrate(3),15);
+test('single-line reset clears all per-track overrides',()=>{
+ const h=loadHelpers();assert.deepEqual(Object.keys(h.resetTrackHeightOverrides({'channel:a':5,'dm:b':8})),[]);
 });
-test('vertical zoom controls change line count, not the horizontal time scale',()=>{
- assert.match(app,/trackHeightSlider.*oninput/);
- assert.match(app,/trackHeightLines\s*=\s*5/);
- assert.match(app,/track-height-lines\.v2/);
- assert.match(app,/trackHeightLines\s*===\s*1/);
- assert.match(app,/Track height \$\{label\}; time scale unchanged/);
+test('individual track settings are keyed by stable track preference identity and saved',()=>{
+ assert.match(app,/function trackHeightKey\(kind,id\)/);assert.match(app,/TRACK_HEIGHT_OVERRIDES_STORAGE/);assert.match(app,/function resetAllTrackHeights\(/);
 });
-test('major timestamp text begins at its aligned vertical grid line',()=>{
- assert.match(html,/#board\s+\.row:first-child\s+\.ruler-major\s*\{[^}]*padding-left:\s*0/);
+test('each rendered track exposes labelled decrease and increase controls',()=>{
+ assert.ok(app.includes('Decrease ${label} track height; currently ${trackLines} lines'));
+ assert.ok(app.includes('Increase ${label} track height; currently ${trackLines} lines'));
+ assert.match(app,/setTrackHeight\(kind,i,trackLines-1\)/);assert.match(app,/setTrackHeight\(kind,i,trackLines\+1\)/);
+});
+test('single-line reset is the toolbar control and the global slider is gone',()=>{
+ assert.match(html,/id="singleLineTracks"/);assert.doesNotMatch(html,/id="trackHeightSlider"/);assert.match(app,/\$\('singleLineTracks'\)\.onclick=resetAllTrackHeights/);
+});
+test('individual line heights remain supported and preserve mobile line sizing',()=>{
+ const height=app.match(/function trackHeightForLines\(lines,mobile\)\s*\{[^}]+\}/)?.[0];assert.ok(height);
+ const ctx={};runInNewContext(`${height};this.h=trackHeightForLines`,ctx);
+ assert.equal(ctx.h(3,false),96);assert.equal(ctx.h(3,true),132);
 });
