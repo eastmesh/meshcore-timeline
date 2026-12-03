@@ -18,6 +18,16 @@ const ADDED_TRACKS_STORAGE = 'meshcore.timeline.added-tracks.v1';
 let addedTimelineTracks=new Set();
 try { const saved=JSON.parse(localStorage.getItem(ADDED_TRACKS_STORAGE)||'[]'); if(Array.isArray(saved)) addedTimelineTracks=new Set(saved.filter(k=>typeof k==='string' && /^(channel|dm|room):[0-9]+$/.test(k))); } catch {}
 let trackColorOverrides = {}, hiddenTracks = new Set(), trackOrder=[], showAllOverride=false;
+const channelPreferenceIds=new Map();
+let channelEmojis={},channelSoundKeys={},channelSoundModes={};
+try {const saved=JSON.parse(localStorage.getItem('farscape.channel-sounds.v1')||'{}');if(saved && typeof saved==='object' && !Array.isArray(saved))channelSoundKeys=saved;}catch{}
+try {const saved=JSON.parse(localStorage.getItem('farscape.channel-sound-modes.v1')||'{}');if(saved && typeof saved==='object' && !Array.isArray(saved))channelSoundModes=saved;}catch{}
+try {const saved=JSON.parse(localStorage.getItem('farscape.channel-emojis.v1')||'{}');if(saved && typeof saved==='object' && !Array.isArray(saved))channelEmojis=saved;}catch{}
+const contactPreferenceIds=new Map();
+let favoriteMessages=new Set(),favoriteEmoji='⭐';
+function loadFavoriteMessages(){try{const saved=JSON.parse(localStorage.getItem('farscape.favorite-messages.v1')||'[]');if(Array.isArray(saved))favoriteMessages=new Set(saved.filter(x=>typeof x==='string'));}catch{favoriteMessages=new Set();}}
+loadFavoriteMessages();
+try{favoriteEmoji=localStorage.getItem('farscape.favorite-emoji.v1')||'⭐';}catch{}
 let trackHeightLines=5, focusedTrackKey=null, lastTrackTap=null, lastTrackMobile=null, hideChannelNamesMobile=false, trackTapTimer=0;
 function toggleTrackFocus(key) {
   focusedTrackKey=focusedTrackKey === key ? null : key;
@@ -61,13 +71,15 @@ function senderHue(name) {
 }
 function trackKey(kind,id) { return `${kind}:${id}`; }
 function trackColor(kind,id) {
-  const color=trackColorOverrides[trackKey(kind,id)];
+  const stable=kind==='channel' && channelPreferenceIds.get(id);
+  const color=(stable && trackColorOverrides[`channel-stable:${stable}`]) || trackColorOverrides[trackKey(kind,id)];
   return typeof color==='string' && /^#[0-9a-f]{6}$/i.test(color) ? color : colors[Math.abs(Number(id)||0)%colors.length];
 }
 function applyTrackColor(kind,id,color,persist=false) {
   if(!/^#[0-9a-f]{6}$/i.test(color)) return;
   const key=trackKey(kind,id);
-  trackColorOverrides[key]=color;
+  const stable=kind==='channel' && channelPreferenceIds.get(id);
+  trackColorOverrides[stable?`channel-stable:${stable}`:key]=color;
   if(persist) try { localStorage.setItem(TRACK_COLOR_STORAGE,JSON.stringify(trackColorOverrides)); } catch {}
   for(const row of $('board').querySelectorAll('.row[data-track-key]')) if(row.dataset.trackKey===key) {row.style.setProperty('--track',color);row.style.setProperty('--track-ink',trackInk(color));}
   const current=contacts.get(channel());
@@ -107,9 +119,10 @@ function storedAppearance(savedTheme,savedScheme,legacyChoice) {
   return {theme:appearanceThemes.includes(savedTheme)||customAppearance(savedTheme)?savedTheme:legacy.theme,scheme:colorSchemes.includes(savedScheme)||customAppearance(savedScheme)?savedScheme:legacy.scheme};
 }
 let themeStyle='leaf', colorScheme='field-dark';
-let showBottomComposer=true, singleClickEnabled=true, doubleClickEnabled=true;
+let showBottomComposer=true, singleClickEnabled=true, doubleClickEnabled=true, messageStacking='grouped';
 try {
   showBottomComposer=localStorage.getItem('showBottomComposer')!=='off';
+  messageStacking=localStorage.getItem('messageStacking')==='individual'?'individual':'grouped';
   singleClickEnabled=localStorage.getItem('singleClickEnabled')!=='off';
   doubleClickEnabled=localStorage.getItem('doubleClickEnabled')!=='off';
   hideChannelNamesMobile=localStorage.getItem('hideChannelNamesMobile')==='on';
@@ -321,7 +334,8 @@ function renderTimelineClipContent(clip,message) {
   const body=document.createTextNode(` · ${message[3] ?? ''}`);
   const count=(clip.visibleMessages||clip.messages||[]).length;
   const badge=count>1?element('span',`${count} messages`,'clip-group-count'):null;
-  clip.replaceChildren(...(badge?[badge]:[]),...(status?[document.createTextNode(`${status} · `)]:[]),author,body);
+  const favorite=(clip.messages||[message]).some(isFavoriteMessage)?element('span',favoriteEmoji,'favorite-message-marker'):null;
+  clip.replaceChildren(...(badge?[badge]:[]),...(status?[document.createTextNode(`${status} · `)]:[]),...(favorite?[favorite]:[]),author,body);
   if(count>1)clip.setAttribute('aria-label',`${count} messages. Open to read and use Previous and Next to navigate.`);
   else clip.removeAttribute('aria-label');
   clip.renderedMessage=message;clip.dataset.visibleCount=String(count);
@@ -332,7 +346,8 @@ function chat() {
   $('messages').replaceChildren(...data.filter(m => m[0] === channel()).map(m => {
     const outgoing = m[7] ?? (!live && m[2] === 'You');
     const item = element('article', '', outgoing ? 'outgoing' : '');
-    item.append(element('strong',m[2]),element('time',` · ${clock(m[1])}`),element('p',m[3]));
+    const authorLine=element('strong',m[2]);if(isFavoriteMessage(m))authorLine.append(document.createTextNode(` ${favoriteEmoji}`));
+    item.append(authorLine,element('time',` · ${clock(m[1])}`),element('p',m[3]));
     if (outgoing && contacts.get(channel())?.kind === 'dm') {
       const label = dmDelivery(m[5]);
       if (label) item.append(element('small',label,`dm-delivery${m[5] === 'Failed' ? ' failed' : ''}`));
@@ -707,6 +722,32 @@ function groupDenseTimelineItems(items,bubbleWidth) {
   }
   return groups;
 }
+function layoutTimelineMessages(placed,bubbleWidth,rowHeight,clipInset,groupMessages) {
+  const stackEnds=[];
+  for(const item of placed){
+    let stack=stackEnds.findIndex(end=>end<=item.left);
+    if(stack<0){stack=stackEnds.length;stackEnds.push(item.right);}else stackEnds[stack]=item.right;
+    item.stack=stack;
+  }
+  const count=Math.max(1,stackEnds.length),maxReadableStacks=Math.max(1,Math.floor((rowHeight-2*clipInset+8)/40));
+  const dense=groupMessages && count>maxReadableStacks;
+  if(!groupMessages)rowHeight=Math.max(rowHeight,2*clipInset+count*32+(count-1)*8);
+  return {items:dense?groupDenseTimelineItems(placed,bubbleWidth):placed.map(item=>({...item,messages:[item.message]})),dense,rowHeight,stackCount:dense?1:count};
+}
+function channelTrackLabel(kind,id,name) {
+  const key=kind==='channel' && channelPreferenceIds.get(id),emoji=key && channelEmojis[key];
+  return typeof emoji==='string' && emoji.trim()?emoji:name;
+}
+function stableMessageKey(message){
+  if(!message)return '';
+  const [id,time,sender,text,messageId]=message;
+  const stable=channelPreferenceIds.get(id)||contactPreferenceIds.get(id)||`legacy:${trackKind(id)}:${id}`;
+  const messageKey=messageId!=null?`id:${messageId}`:`fallback:${time}:${sender}:${text}`;
+  return `${stable}:${messageKey}`;
+}
+function isFavoriteMessage(message){return favoriteMessages.has(stableMessageKey(message));}
+function toggleFavoriteMessage(message){const key=stableMessageKey(message);if(!key)return false;if(favoriteMessages.has(key))favoriteMessages.delete(key);else favoriteMessages.add(key);try{localStorage.setItem('farscape.favorite-messages.v1',JSON.stringify([...favoriteMessages]));}catch{}return favoriteMessages.has(key);}
+function favoriteMarker(message){return isFavoriteMessage(message)?element('span',favoriteEmoji,'favorite-message-marker'):null;}
 function selectTimelineMessage(message) {
   if(!message)return;
   activeChannel=message[0];selected=message;setCuePoint();syncComposer();
@@ -715,7 +756,7 @@ function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
   const mobileTracks=window.matchMedia('(max-width:580px)').matches;
   lastTrackMobile=mobileTracks;
-  board.classList.toggle('compact-tracks', trackHeightLines === 1 && !focusedTrackKey);
+  board.classList.toggle('compact-tracks', trackHeightLines === 1 && !focusedTrackKey && messageStacking==='grouped');
   const oldPositions=new Map([...board.querySelectorAll('.clip[data-timeline-key],.tick[data-timeline-key]')].map(el=>[el.dataset.timelineKey,el.offsetLeft]));
   const previousStart=start, previousSpan=span, hadTimeline=!!board.querySelector('.row[data-track-key]');
   const animateFollow=followLive && !liveTrack;
@@ -728,7 +769,7 @@ function timeline() {
   } else board.replaceChildren();
   function row(label, i, kind) {
     const r=element('div','','row'),lane=element('div','','lane'),header=element('div','','track-header');
-    const title=element(i===undefined?'div':'button',label,'name');
+    const title=element(i===undefined?'div':'button',i===undefined?label:channelTrackLabel(kind,i,label),'name');
     if(i!==undefined) {
       const key=trackKey(kind,i),color=trackColor(kind,i);
       r.dataset.trackKey=key;r.style.setProperty('--track',color);r.style.setProperty('--track-ink',trackInk(color));
@@ -761,7 +802,7 @@ function timeline() {
       palettePath.setAttribute('d','M12 3a9 9 0 1 0 0 18h1.2a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h3.5A5.5 5.5 0 0 0 21 7.5 9 9 0 0 0 12 3Z M7.5 9h.01 M10 6.5h.01 M15 7h.01 M17 10.5h.01');
       paletteIcon.append(palettePath);colorButton.append(paletteIcon);
       colorButton.type='button';colorButton.title=`Change track color: ${label}`;colorButton.setAttribute('aria-label',`Change track color: ${label}`);
-      colorButton.onclick=e=>{e.stopPropagation();picker.click();};
+      colorButton.onclick=e=>{e.stopPropagation();if(kind==='channel')openChannelSettings(i,label);else picker.click();};
       picker.addEventListener('input',()=>applyTrackColor(kind,i,picker.value,true));
       picker.addEventListener('change',()=>applyTrackColor(kind,i,picker.value,true));
       const hide=element('button','','track-hide');
@@ -829,16 +870,9 @@ function timeline() {
       const left=x;
       return {message,x,left,right:left+bubbleWidth};
     }).sort((a,b)=>a.left-b.left || a.message[1]-b.message[1] || (a.message[4]??0)-(b.message[4]??0));
-    const stackEnds=[];
-    for(const item of placed) {
-      let stack=stackEnds.findIndex(end=>end<=item.left);
-      if(stack<0){stack=stackEnds.length;stackEnds.push(item.right);}else stackEnds[stack]=item.right;
-      item.stack=stack;
-    }
-    const maxReadableStacks=Math.max(1,Math.floor((rowHeight-2*clipInset+8)/40));
-    const dense=stackEnds.length>maxReadableStacks;
-    const renderItems=dense?groupDenseTimelineItems(placed,bubbleWidth):placed.map(item=>({...item,messages:[item.message]}));
-    const stackCount=dense?1:Math.max(1,stackEnds.length);
+    const layout=layoutTimelineMessages(placed,bubbleWidth,rowHeight,clipInset,messageStacking==='grouped');
+    const {items:renderItems,dense,stackCount}=layout;
+    if(layout.rowHeight!==rowHeight){rowHeight=layout.rowHeight;lane.parentElement.style.height=`${rowHeight}px`;lane.parentElement.style.minHeight=`${rowHeight}px`;lane.style.setProperty('--track-row-height',`${rowHeight}px`);}
     lane.style.setProperty('--track-clip-height',`${timelineClipMaxHeight(rowHeight,clipInset,stackCount)}px`);
     const stackClips=[];
     const clipFragment=document.createDocumentFragment();
@@ -1156,6 +1190,67 @@ board.addEventListener('wheel', e => {
   panTimelinePixels(delta,lane.clientWidth);
 }, {passive:false});
 let drag,reorderDrag;
+const channelAudioStore=window.ChannelAudio.createStore(),channelAudioDetector=window.ChannelAudio.createDetector();
+let channelSettingsTarget=null,channelSoundRemovePending=false;
+function channelSoundWarning(message){const box=$('channelSoundWarning');box.textContent=message;box.hidden=!message;}
+function openChannelSettings(id,name){
+  const key=channelPreferenceIds.get(id)||null;
+  channelSettingsTarget={id,key};channelSoundRemovePending=false;
+  $('channelSettingsName').textContent=name;
+  $('channelSettingsEmoji').value=key?(channelEmojis[key]||''):'';
+  $('channelSettingsColor').value=trackColor('channel',id);
+  $('channelSettingsAudio').value='';
+  $('channelSettingsSoundMode').value=window.ChannelAudio.soundMode(key&&channelSoundModes[key],!!(key&&channelSoundKeys[key]));
+  $('channelSettingsEmoji').disabled=$('channelSettingsSoundMode').disabled=$('channelSettingsAudio').disabled=$('channelSettingsTest').disabled=$('channelSettingsRemove').disabled=!key;
+  $('channelSettingsStatus').textContent=key?(channelSoundKeys[key]?'Custom sound saved in this browser.':'Default chime available; test it to allow audio.'):'Emoji and sound are unavailable until the channel identity is verified. Colour remains available.';
+  $('channelSettingsDialog').showModal();
+}
+$('channelSettingsClose').onclick=()=>$('channelSettingsDialog').close();
+$('channelSettingsRemove').onclick=()=>{channelSoundRemovePending=true;$('channelSettingsAudio').value='';$('channelSettingsSoundMode').value='default';$('channelSettingsStatus').textContent='Custom sound will be removed when you save; the default chime will be used.';};
+$('channelSettingsAudio').onchange=()=>{channelSoundRemovePending=false;if($('channelSettingsAudio').files[0])$('channelSettingsSoundMode').value='custom';$('channelSettingsStatus').textContent=$('channelSettingsAudio').files[0]?'New sound selected; test it or save.':'No new sound selected.';};
+$('channelSettingsTest').onclick=async()=>{
+  const target=channelSettingsTarget;if(!target?.key)return;
+  try{
+    const selected=$('channelSettingsAudio').files[0],mode=$('channelSettingsSoundMode').value;
+    if(selected)window.ChannelAudio.validateSound(target.key,selected);
+    if(mode==='silent')throw Error('This channel is set to silent.');
+    const sound=mode==='default'?window.ChannelAudio.defaultSound():(selected||(!channelSoundRemovePending && await channelAudioStore.get(target.key)));
+    if(!sound)throw Error('Choose a sound file first.');
+    await window.ChannelAudio.play(sound);$('channelSettingsStatus').textContent='Sound playback started.';channelSoundWarning('');
+  }catch(error){$('channelSettingsStatus').textContent=`Unable to play sound: ${error.message || error}. Your browser may require a tap to allow audio.`;}
+};
+$('channelSettingsSave').onclick=async()=>{
+  const target=channelSettingsTarget;if(!target)return;
+  if((channelPreferenceIds.get(target.id)||null)!==target.key){$('channelSettingsStatus').textContent='The channel changed while this dialog was open. Close and reopen it.';return;}
+  const file=$('channelSettingsAudio').files[0],emoji=$('channelSettingsEmoji').value.trim(),color=$('channelSettingsColor').value,soundMode=$('channelSettingsSoundMode').value;
+  $('channelSettingsSave').disabled=true;
+  try{
+    if(target.key){
+      if(file){window.ChannelAudio.validateSound(target.key,file);await channelAudioStore.put(target.key,file);}
+      else if(channelSoundRemovePending)await channelAudioStore.delete(target.key);
+      if(channelPreferenceIds.get(target.id)!==target.key)throw Error('The channel changed while saving. Close and reopen it.');
+      const sounds={...channelSoundKeys};if(file)sounds[target.key]=true;else if(channelSoundRemovePending)delete sounds[target.key];
+      if(soundMode==='custom' && !sounds[target.key])throw Error('Choose an audio file for the custom sound.');
+      const modes={...channelSoundModes,[target.key]:soundMode};
+      const emojis={...channelEmojis};if(emoji)emojis[target.key]=emoji;else delete emojis[target.key];
+      localStorage.setItem('farscape.channel-sounds.v1',JSON.stringify(sounds));localStorage.setItem('farscape.channel-sound-modes.v1',JSON.stringify(modes));localStorage.setItem('farscape.channel-emojis.v1',JSON.stringify(emojis));
+      channelSoundKeys=sounds;channelSoundModes=modes;channelEmojis=emojis;
+    }
+    const colorKey=target.key?`channel-stable:${target.key}`:trackKey('channel',target.id),colors={...trackColorOverrides,[colorKey]:color};
+    localStorage.setItem(TRACK_COLOR_STORAGE,JSON.stringify(colors));trackColorOverrides=colors;
+    applyTrackColor('channel',target.id,color,false);$('channelSettingsDialog').close();timeline();
+  }catch(error){$('channelSettingsStatus').textContent=`Could not save channel settings: ${error.message || error}`;}
+  finally{$('channelSettingsSave').disabled=false;}
+};
+function processChannelNotifications(state){
+  if(state.connection!=='Connected' || !state.channelSyncReady || !state.radioIdentity || !state.preferenceSession){channelAudioDetector.reset();return;}
+  const channels=state.channels.filter(ch=>ch.confirmed!==false && ch.preferenceId).map(ch=>({id:ch.preferenceId,messages:ch.messages}));
+  for(const key of channelAudioDetector.update(`${state.preferenceSession}:${state.radioIdentity}`,channels)){
+    const mode=window.ChannelAudio.soundMode(channelSoundModes[key],channelSoundKeys[key]===true);if(mode==='silent')continue;
+    const sound=mode==='custom'?channelAudioStore.get(key):Promise.resolve(window.ChannelAudio.defaultSound());
+    sound.then(blob=>{if(blob)return window.ChannelAudio.play(blob);throw Error('The saved sound is unavailable.');}).catch(()=>channelSoundWarning('Channel sound could not play. Open the channel palette and tap Test sound to enable or replace it.'));
+  }
+}
 function syncCollapseControlPlacement() {
   const rulerLane=$('board').querySelector('.row:first-child .lane');
   if(!rulerLane) return;
@@ -1176,7 +1271,7 @@ function syncCollapseControlPlacement() {
   toolbarTarget.append($('collapseToolbar'));
 }
 let actionBubbleMessage=null,actionBubbleAnchor=null;
-const messageActionCopy=$('messageActionCopy'),messageActionReply=$('messageActionReply');
+const messageActionCopy=$('messageActionCopy'),messageActionReply=$('messageActionReply'),messageActionFavorite=$('messageActionFavorite');
 const timelineReplyDrafts=new Map();
 function closeMessageActionsBubble(){actionBubbleMessage=null;actionBubbleAnchor=null;$('messageActionsBubble').hidden=true;}
 document.addEventListener('click',e=>{const bubble=$('messageActionsBubble'),path=e.composedPath();if(!bubble.hidden&&!bubble.contains(e.target)&&!path.includes(bubble)&&!path.includes(actionBubbleAnchor))closeMessageActionsBubble();});
@@ -1191,7 +1286,8 @@ function showMessageActionsBubble(message,clip){
   bubble.style.cssText='';bubble.classList.toggle('mobile-message-bubble',mobile);
   if(mobile){
     styleTimelineComposer(message[0],bubble);
-    const body=element('div',String(message[3]??''),'mobile-message-body'),actions=element('div','','mobile-message-actions');
+    const body=element('div','','mobile-message-body'),marker=favoriteMarker(message),actions=element('div','','mobile-message-actions');
+    if(marker)body.append(marker,document.createTextNode(' '));body.append(document.createTextNode(String(message[3]??'')));
     const group=clip.visibleMessages||[];
     if(group.length>1){
       const index=group.indexOf(message),previous=element('button','←','mobile-message-previous'),next=element('button','→','mobile-message-next');
@@ -1199,12 +1295,22 @@ function showMessageActionsBubble(message,clip){
       previous.addEventListener('click',()=>showMessageActionsBubble(group[index-1],clip));next.addEventListener('click',()=>showMessageActionsBubble(group[index+1],clip));
       actions.append(previous,next);
     }
-    actions.append(messageActionCopy,messageActionReply);bubble.replaceChildren(body,actions);
-  }else bubble.replaceChildren(messageActionCopy,messageActionReply);
+    actions.append(messageActionCopy,messageActionReply,messageActionFavorite);bubble.replaceChildren(body,actions);
+  }else bubble.replaceChildren(messageActionCopy,messageActionReply,messageActionFavorite);
+  const favourite=isFavoriteMessage(message);messageActionFavorite.textContent=favourite?`Unfavourite ${favoriteEmoji}`:'Favourite';
+  messageActionFavorite.setAttribute('aria-pressed',String(favourite));
   bubble.hidden=false;
   bubble.style.left=`${(mobile?0:window.scrollX)+Math.max(8,Math.min(window.innerWidth-bubble.offsetWidth-8,rect.left+4))}px`;
   bubble.style.top=`${(mobile?0:window.scrollY)+Math.max(8,Math.min(window.innerHeight-bubble.offsetHeight-8,rect.bottom+6))}px`;
 }
+messageActionFavorite.onclick=()=>{
+  if(!actionBubbleMessage)return;
+  const message=actionBubbleMessage,wasFavorite=toggleFavoriteMessage(message);
+  if(mode==='chat')chat();else timeline();
+  const freshAnchor=[...$('board').querySelectorAll('.clip')].find(clip=>clip.messages?.includes(message));
+  showMessageActionsBubble(message,freshAnchor||{getBoundingClientRect:()=>({left:8,bottom:window.innerHeight/3}),visibleMessages:[message]});
+  messageActionFavorite.textContent=wasFavorite?`Unfavourite ${favoriteEmoji}`:'Favourite';
+};
 messageActionCopy.onclick=async()=>{if(!actionBubbleMessage)return;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(String(actionBubbleMessage[3]??''));else{const a=document.createElement('textarea');a.value=String(actionBubbleMessage[3]??'');document.body.append(a);a.select();document.execCommand('copy');a.remove();}closeMessageActionsBubble();}catch{}};
 function resizeMessageBubble(input){input.style.height='auto';input.style.height=`${Math.min(input.scrollHeight,160)}px`;}
 messageActionReply.onclick=()=>{
@@ -1502,8 +1608,9 @@ async function refresh() {
     if (next!==signature) {
       const prior=selected, priorReader=readerMessage;
       channels.length=0;
-      state.channels.forEach(ch=>{channels[ch.id]=ch.confirmed===false?`${ch.name} (cached; unverified)`:ch.name;});
-      contacts.clear(); (state.contacts||[]).forEach(c=>contacts.set(c.id,c));
+      channelPreferenceIds.clear();
+      state.channels.forEach(ch=>{channels[ch.id]=ch.confirmed===false?`${ch.name} (cached; unverified)`:ch.name;if(ch.confirmed!==false && ch.preferenceId)channelPreferenceIds.set(ch.id,ch.preferenceId);});
+      contacts.clear();contactPreferenceIds.clear(); (state.contacts||[]).forEach(c=>{contacts.set(c.id,c);if(c.preferenceId)contactPreferenceIds.set(c.id,c.preferenceId);});
       data=[...state.channels,...contacts.values()].flatMap(ch=>ch.messages).sort((a,b)=>a[1]-b[1] || a[4]-b[4]);
       if (prior) selected=data.find(m=>m[0]===prior[0] && m[4]===prior[4]) || null;
       if (priorReader) {
@@ -1514,7 +1621,8 @@ async function refresh() {
       view(mode);
       signature=next;
     } else syncComposer();
-  } catch(err) { radioReady=false; syncComposer(); $('connection').textContent=err.message; $('connectionDetail').textContent=err.message; }
+    processChannelNotifications(state);
+  } catch(err) { channelAudioDetector.reset();radioReady=false; syncComposer(); $('connection').textContent=err.message; $('connectionDetail').textContent=err.message; }
   finally { refreshing=false; }
 }
 async function devices() {
@@ -1569,6 +1677,10 @@ for(const [id,attribute] of [['messageOutlines','messageOutlines'],['messageEdge
 $('messageOutlines').onchange=()=>{const value=$('messageOutlines').checked?'on':'off';document.documentElement.dataset.messageOutlines=value;try{localStorage.setItem('messageOutlines',value);}catch{}};
 $('messageEdgeHighlights').onchange=()=>{const value=$('messageEdgeHighlights').checked?'on':'off';document.documentElement.dataset.messageEdgeHighlights=value;try{localStorage.setItem('messageEdgeHighlights',value);}catch{}};
 $('buttonOutlines').onchange=()=>{const value=$('buttonOutlines').checked?'on':'off';document.documentElement.dataset.buttonOutlines=value;try{localStorage.setItem('buttonOutlines',value);}catch{}};
+$('favoriteMessageEmoji').value=favoriteEmoji;
+$('favoriteMessageEmoji').onchange=()=>{favoriteEmoji=[...$('favoriteMessageEmoji').value.trim()].slice(0,4).join('')||'⭐';$('favoriteMessageEmoji').value=favoriteEmoji;try{localStorage.setItem('farscape.favorite-emoji.v1',favoriteEmoji);}catch{}if(mode==='chat')chat();else timeline();if(!$('messageActionsBubble').hidden&&actionBubbleMessage)showMobileMessageBubble(actionBubbleMessage);};
+$('messageStacking').value=messageStacking;
+$('messageStacking').onchange=()=>{messageStacking=$('messageStacking').value==='individual'?'individual':'grouped';try{localStorage.setItem('messageStacking',messageStacking);}catch{}timeline();};
 $('showBottomComposer').checked=showBottomComposer;
 $('showBottomComposer').onchange=()=>{showBottomComposer=$('showBottomComposer').checked;try{localStorage.setItem('showBottomComposer',showBottomComposer?'on':'off');}catch{};view(mode);};
 $('hideChannelNamesMobile').checked=hideChannelNamesMobile;

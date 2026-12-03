@@ -3,6 +3,30 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, io::Read, net::SocketAddr, sync::Arc, time::Duration};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
+fn channel_preference_id(seed: &[u8;32], secret: &[u8;16]) -> String {
+    let mut input=b"farscape-channel-preference-v1\0".to_vec(); input.extend_from_slice(secret);
+    crate::util::hex(&crate::util::hmac_sha256(seed,&input))
+}
+fn contact_preference_id(seed: &[u8;32], key: &[u8;32]) -> String {
+    let mut input=b"farscape-contact-preference-v1\0".to_vec(); input.extend_from_slice(key);
+    crate::util::hex(&crate::util::hmac_sha256(seed,&input))
+}
+fn preference_seed(path:&std::path::Path) -> std::io::Result<[u8;32]> {
+    use std::io::Write;
+    match std::fs::read(path) {
+        Ok(bytes)=>return bytes.try_into().map_err(|_|std::io::Error::new(std::io::ErrorKind::InvalidData,"Invalid channel preferences key")),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+        Err(e)=>return Err(e),
+    }
+    let mut seed=[0u8;32];getrandom::fill(&mut seed).map_err(|e|std::io::Error::other(e.to_string()))?;
+    let mut opts=std::fs::OpenOptions::new();opts.write(true).create_new(true);
+    #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;opts.mode(0o600);}
+    match opts.open(path) {
+        Ok(mut file)=>{file.write_all(&seed)?;file.sync_all()?;Ok(seed)},
+        Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>std::fs::read(path)?.try_into().map_err(|_|std::io::Error::new(std::io::ErrorKind::InvalidData,"Invalid channel preferences key")),
+        Err(e)=>Err(e),
+    }
+}
 fn message_time(m: &crate::app::Message) -> u64 { if m.ts == 0 { m.recv } else { u64::from(m.ts) } }
 
 fn web_message(id: usize, m: &crate::app::Message) -> Value {
@@ -145,6 +169,26 @@ mod tests {
     }
 
     #[test]
+    fn preference_seed_is_persistent_and_private() {
+        let dir=std::env::temp_dir().join(format!("farscape-preference-key-{}-{}",std::process::id(),crate::util::now()));
+        std::fs::create_dir_all(&dir).unwrap(); let path=dir.join("key");
+        let first=preference_seed(&path).unwrap(); assert_eq!(first,preference_seed(&path).unwrap());
+        #[cfg(unix)] {use std::os::unix::fs::PermissionsExt;assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,0o600);}
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn channel_preference_ids_are_stable_opaque_and_keyed() {
+        let seed=[7u8;32]; let secret=[9u8;16];
+        let id=channel_preference_id(&seed,&secret);
+        assert_eq!(id,channel_preference_id(&seed,&secret));
+        assert_ne!(id,channel_preference_id(&[8;32],&secret));
+        assert_ne!(id,channel_preference_id(&seed,&[10;16]));
+        assert!(!id.contains(&crate::util::hex(&secret)));
+        assert_ne!(id,contact_preference_id(&seed,&[9;32]));
+    }
+
+    #[test]
     fn web_message_uses_sender_timestamp_unless_missing() {
         let mut m = crate::app::Message { id: 4, out: false, ts: 1_700_000_000, recv: 1_700_003_600,
             author: "Sam".into(), text: "Delayed message".into(), status: crate::app::Status::Received,
@@ -159,6 +203,9 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
     let server = Server::http(addr).map_err(|e| e.to_string())?;
     let mut app = App::new(Arc::new(|| {}));
     let mut ids = HashMap::<ChatKey, usize>::new();
+    let preference_seed=preference_seed(&crate::util::data_dir().join("web-channel-preferences.key")).ok();
+    let mut session_bytes=[0u8;16];
+    let session_id=getrandom::fill(&mut session_bytes).ok().map(|_|crate::util::hex(&session_bytes));
     let mut scan: Option<(Scanner, std::time::Instant)> = None;
     let profile=crate::util::data_dir().join("web-companion.json");
     let mut saved=load_target(&profile);
@@ -207,6 +254,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
         if req.method() == &Method::Get {
             let asset: Option<(&str, &[u8])> = match path {
                 "/" => Some(("text/html; charset=utf-8", include_bytes!("../web/index.html"))),
+                "/channel-audio.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/channel-audio.js"))),
                 "/app.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/app.js"))),
                 "/button-shortcuts.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/button-shortcuts.js"))),
                 "/global-search.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/global-search.js"))),
@@ -235,7 +283,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         let next = ids.len(); let id = *ids.entry(k).or_insert(next);
                         let chat = app.chats.get(&k);
                         let messages: Vec<_> = chat.into_iter().flat_map(|c| c.msgs.iter().rev().take(250)).map(|m| web_message(id, m)).collect();
-                        json!({"id":id,"name":app.chat_title(&k),"confirmed":app.channel_confirmed(&ch.secret),"unread":chat.map_or(0,|c| c.unread),"messages":messages})
+                        json!({"id":id,"preferenceId":preference_seed.as_ref().map(|seed|channel_preference_id(seed,&ch.secret)),"name":app.chat_title(&k),"confirmed":app.channel_confirmed(&ch.secret),"unread":chat.map_or(0,|c| c.unread),"messages":messages})
                     }).collect();
                     let contacts: Vec<_> = app.contacts.iter().filter_map(|c| {
                         let kind = contact_kind(c.kind)?;
@@ -244,10 +292,10 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                         let chat = app.chats.get(&key);
                         let messages: Vec<_> = chat.into_iter().flat_map(|c| c.msgs.iter().rev().take(250)).map(|m| web_message(id,m)).collect();
                         let remote = app.remotes.get(&c.pubkey);
-                        Some(json!({"id":id,"kind":kind,"name":app.chat_title(&key),"unread":chat.map_or(0,|c|c.unread),"messages":messages,"joined":remote.and_then(|r|r.logged_in).is_some(),"busy":remote.and_then(|r|r.busy),"login_error":remote.and_then(|r|r.login_error.as_deref())}))
+                        Some(json!({"id":id,"preferenceId":preference_seed.as_ref().map(|seed|contact_preference_id(seed,&c.pubkey)),"kind":kind,"name":app.chat_title(&key),"unread":chat.map_or(0,|c|c.unread),"messages":messages,"joined":remote.and_then(|r|r.logged_in).is_some(),"busy":remote.and_then(|r|r.busy),"login_error":remote.and_then(|r|r.login_error.as_deref())}))
                     }).collect();
                     let radio = app.me.as_ref().map(|m| json!({"name":m.name,"frequency":m.freq_khz,"bandwidth":m.bw_hz,"sf":m.sf,"cr":m.cr,"power":m.tx_power,"maxPower":m.max_tx_power,"lat":m.lat,"lon":m.lon,"repeat":app.device.as_ref().and_then(|d| d.repeat),"clock":app.device_clock.map(|(t,_)|t)}));
-                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channelSyncReady":app.channel_sync_ready(),"channels":channels,"contacts":contacts,"radio":radio,"remembered":saved.is_some(),"limit":crate::proto::MAX_TEXT_LEN.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
+                    json!({"connection":match &app.conn {Conn::Connected=>"Connected",Conn::Disconnected=>"Disconnected",Conn::Connecting(_)=>"Connecting"},"channelSyncReady":app.channel_sync_ready(),"preferenceSession":session_id,"radioIdentity":app.me.as_ref().map(|m|crate::util::hex(&m.pubkey)),"channels":channels,"contacts":contacts,"radio":radio,"remembered":saved.is_some(),"limit":crate::proto::MAX_TEXT_LEN.saturating_sub(app.me.as_ref().map_or(0,|m|m.name.len()+2))})
                 }
                 "/api/settings" if app.connected() => {
                     let device = app.device.as_ref();
