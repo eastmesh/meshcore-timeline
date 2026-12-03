@@ -1064,9 +1064,43 @@ $('controls').onclick = e => {
 $('trackSearch').oninput = () => {invalidatePlaybackQueue();timeline();};
 $('trackHeightSlider').oninput=e=>setTrackHeight(Number(e.target.value));
 const fullscreenButton=$('fullscreenToggle');
-function updateFullscreenButton(){const active=!!document.fullscreenElement;fullscreenButton.setAttribute('aria-label',active?'Exit fullscreen':'Enter fullscreen');fullscreenButton.title=active?'Exit fullscreen':'Enter fullscreen';fullscreenButton.setAttribute('aria-pressed',String(active));}
-fullscreenButton.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(err){fullscreenButton.title=`Fullscreen unavailable: ${err.message}`;}};
+const focusModeMessage=$('fullscreenNoticeText').textContent;
+let focusModeRestore=null;
+function activeFullscreenElement(){return document.fullscreenElement||document.webkitFullscreenElement;}
+function updateFullscreenButton(){const active=!!activeFullscreenElement()||!!focusModeRestore;fullscreenButton.setAttribute('aria-label',active?'Exit fullscreen or focus mode':'Enter fullscreen or focus mode');fullscreenButton.title=active?'Exit fullscreen or focus mode':'Enter fullscreen or focus mode';fullscreenButton.setAttribute('aria-pressed',String(active));}
+function toggleFocusMode(){
+  if(focusModeRestore){
+    const restore=focusModeRestore;focusModeRestore=null;
+    if(document.body.classList.contains('header-collapsed')!==restore.header)$('collapseHeader').click();
+    if(document.body.classList.contains('toolbar-collapsed')!==restore.toolbar)$('collapseToolbar').click();
+    $('fullscreenNotice').hidden=true;
+  }else{
+    focusModeRestore={header:document.body.classList.contains('header-collapsed'),toolbar:document.body.classList.contains('toolbar-collapsed')};
+    if(!focusModeRestore.header)$('collapseHeader').click();
+    if(!focusModeRestore.toolbar)$('collapseToolbar').click();
+    $('fullscreenNoticeText').textContent=focusModeMessage;
+    $('fullscreenNotice').hidden=false;
+  }
+  updateFullscreenButton();
+}
+fullscreenButton.onclick=async()=>{
+  if(focusModeRestore){toggleFocusMode();return;}
+  try {
+    if(activeFullscreenElement()){
+      const exit=document.exitFullscreen||document.webkitExitFullscreen;
+      if(typeof exit!=='function')throw new Error('Fullscreen exit unavailable');
+      await exit.call(document);
+    }else{
+      const request=document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen;
+      if(typeof request!=='function'){toggleFocusMode();return;}
+      await request.call(document.documentElement);
+    }
+    updateFullscreenButton();
+  }catch(err){if(!activeFullscreenElement())toggleFocusMode();else {$('fullscreenNoticeText').textContent='Unable to exit fullscreen. Use your browser or device controls to exit.';$('fullscreenNotice').hidden=false;}}
+};
+$('fullscreenNoticeClose').onclick=()=>{$('fullscreenNotice').hidden=true;};
 document.addEventListener('fullscreenchange',updateFullscreenButton);
+document.addEventListener('webkitfullscreenchange',updateFullscreenButton);
 updateFullscreenButton();
 const board = $('board');
 board.addEventListener('scroll',()=>{if(!liveTrack && !Number.isFinite(playheadTime)) updateTimeReadout();},{passive:true});
