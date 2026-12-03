@@ -209,6 +209,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
                 "/" => Some(("text/html; charset=utf-8", include_bytes!("../web/index.html"))),
                 "/app.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/app.js"))),
                 "/button-shortcuts.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/button-shortcuts.js"))),
+                "/global-search.js" => Some(("text/javascript; charset=utf-8", include_bytes!("../web/global-search.js"))),
                 "/assets/farscape-wordmark.png" => Some(("image/png", include_bytes!("../web/assets/farscape-wordmark.png"))),
                 "/assets/farscape-icon-black.png" => Some(("image/png", include_bytes!("../web/assets/farscape-icon-black.png"))),
                 "/assets/farscape-icon-white.png" => Some(("image/png", include_bytes!("../web/assets/farscape-icon-white.png"))),

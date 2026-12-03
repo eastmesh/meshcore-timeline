@@ -1302,7 +1302,10 @@ board.addEventListener('pointermove', e => {
   if(followLive)setFollow(false);
   board.classList.add('dragging');
   start = drag.start - delta * span / drag.width;
-  timeline();
+  if(!drag.renderFrame) {
+    const state=drag;
+    state.renderFrame=requestAnimationFrame(()=>{state.renderFrame=0;timeline();});
+  }
 });
 function endDrag(e) {
   if(reorderDrag?.id===e.pointerId) {
@@ -1315,6 +1318,11 @@ function endDrag(e) {
     return;
   }
   if (drag?.id !== e.pointerId) return;
+  if(drag.renderFrame) {
+    cancelAnimationFrame(drag.renderFrame);
+    drag.renderFrame=0;
+    timeline();
+  }
   if (e.type === 'pointerup' && !drag.moved && !drag.liveMarker) {
     if(drag.channel !== undefined) {
       const tap={key:drag.trackKey,x:e.clientX,y:e.clientY,time:performance.now()};

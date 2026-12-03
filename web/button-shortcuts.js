@@ -9,7 +9,7 @@
     'context:zoomIn':'+','alternate:zoomIn':'=','context:zoomOut':'-','alternate:zoomOut':'_',
     'reader:previous':'ArrowLeft','reader:next':'ArrowRight','reader:close':'Escape',
     'track:up':'Alt+ArrowUp','track:down':'Alt+ArrowDown',
-    'compose:send':'Enter','compose:close':'Escape','reply:send':'Enter'
+    'compose:send':'Enter','compose:close':'Escape','reply:send':'Enter','global:search':'Ctrl+Space'
   });
   function effectiveBinding(bindings,key){return Object.prototype.hasOwnProperty.call(bindings,key)?bindings[key]:(defaults[key]||'');}
   function shortcutFromKey(event){
@@ -26,10 +26,11 @@
     return [...modifiers,name].join('+');
   }
   function shortcutMayActivate(event){return !event.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])');}
-  function shortcutScope(key){return ['reader','track','compose','reply'].find(scope=>key.startsWith(`${scope}:`))||'timeline';}
-  function shortcutScopesOverlap(a,b){const x=shortcutScope(a),y=shortcutScope(b);return x===y || (['timeline','track'].includes(x)&&['timeline','track'].includes(y));}
+  function shortcutScope(key){return ['global','reader','track','compose','reply'].find(scope=>key.startsWith(`${scope}:`))||'timeline';}
+  function shortcutScopesOverlap(a,b){const x=shortcutScope(a),y=shortcutScope(b);return x==='global'||y==='global'||x===y || (['timeline','track'].includes(x)&&['timeline','track'].includes(y));}
   function validateShortcut(bindings,key,chord,actionKeys){
     if(!/^(?:(?:Ctrl|Alt|Shift|Meta)\+)*(?:[A-Z0-9]|Space|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown|Escape|Enter|\+|=|-|_)$/.test(chord||''))return 'Press a supported key or key combination.';
+    if(shortcutScope(key)==='global' && !/(?:^|\+)(?:Ctrl|Alt|Meta)\+/.test(chord))return 'Use a key with Ctrl, Alt or Meta for the global search shortcut.';
     if(['compose','reply'].includes(shortcutScope(key)) && !['Enter','Shift+Enter','Escape'].includes(chord) && !/(?:^|\+)(?:Ctrl|Alt|Meta)\+/.test(chord))return 'Use Enter, Escape, or a key with Ctrl, Alt or Meta for composer actions.';
     const keys=actionKeys||[...new Set([...Object.keys(defaults),...Object.keys(bindings)])];
     if(keys.some(id=>id!==key && shortcutScopesOverlap(id,key) && effectiveBinding(bindings,id)===chord))return 'That shortcut is already assigned to another action in this context.';
@@ -61,13 +62,13 @@
     'context:zoomOut':'Zoom out','alternate:zoomOut':'Zoom out (alternate)',
     'reader:previous':'Message reader: previous','reader:next':'Message reader: next','reader:close':'Message reader: close',
     'track:up':'Focused track: move up','track:down':'Focused track: move down',
-    'compose:send':'Floating composer: send','compose:close':'Floating composer: close','reply:send':'Reply bubble: send'
+    'compose:send':'Floating composer: send','compose:close':'Floating composer: close','reply:send':'Reply bubble: send','global:search':'Search messages'
   };
   const linked={
     'context:previous':'previousMessage','context:next':'nextMessage','alternate:playToggle':'playToggle',
     'context:zoomIn':null,'alternate:zoomIn':null,'context:zoomOut':null,'alternate:zoomOut':null,
     'reader:previous':'readerPrevious','reader:next':'readerNext','reader:close':'close',
-    'track:up':null,'track:down':null,'compose:send':null,'compose:close':null,'reply:send':null
+    'track:up':null,'track:down':null,'compose:send':null,'compose:close':null,'reply:send':null,'global:search':'globalSearchButton'
   };
   function toolbarButtons(){return [...document.querySelectorAll('#controls button'),document.getElementById('fullscreenToggle'),document.getElementById('collapseToolbar')].filter(Boolean);}
   function keyFor(button){return button.id?`id:${button.id}`:button.dataset.op?`op:${button.dataset.op}`:null;}
@@ -78,11 +79,12 @@
     return [...base,...special];
   }
   function toolbarBindings(){const keys=new Set(actions().map(a=>a.key));return Object.fromEntries(Object.entries(saved).filter(([key,value])=>keys.has(key)&&typeof value==='string'&&(!requiresBinding(key)||!!value)&&(!value||!validateShortcut({},key,value,[]))));}
+  function globalBindingConflict(chord){return !!chord && Object.entries(saved).some(([key,value])=>key!=='global:search' && value===chord);}
   function refreshTooltips(){
     const list=actions(),bindings=toolbarBindings();
     const speed=document.getElementById('playbackSpeed'),speedKeys=['context:previous','context:next'].map(key=>effectiveBinding(bindings,key)).filter(Boolean);
     if(speed)speed.title=speedKeys.length?`Playback speed · ${speedKeys.join(' / ')} adjust while playing`:'Playback speed';
-    const extra=['readerPrevious','readerNext','close'].map(id=>document.getElementById(id)).filter(Boolean);
+    const extra=['readerPrevious','readerNext','close','globalSearchButton'].map(id=>document.getElementById(id)).filter(Boolean);
     for(const [selector,sendKey,closeKey] of [['#timelineComposeInput','compose:send','compose:close'],['.message-reply-compose textarea','reply:send',null]]){
       const input=document.querySelector(selector);if(!input)continue;
       const send=effectiveBinding(bindings,sendKey)||'unassigned',close=closeKey?effectiveBinding(bindings,closeKey):'';
@@ -90,13 +92,13 @@
     }
     for(const button of [...toolbarButtons(),...extra,...document.querySelectorAll('#board .track-reorder')]){
       const shortcuts=button.classList.contains('track-reorder')?['track:up','track:down'].map(key=>effectiveBinding(bindings,key)):list.filter(a=>a.button===button).map(a=>effectiveBinding(bindings,a.key)).filter(Boolean);
-      const title=shortcutHint(baseLabel(button),shortcuts);if(button.title!==title)button.title=title;
+      const title=shortcutHint(baseLabel(button),shortcuts)+(button.id==='globalSearchButton' && globalBindingConflict(shortcuts[0])?'\nShortcut conflicts with a previously saved binding; change one in Settings.':'');if(button.title!==title)button.title=title;
       const aria=shortcuts.join(' ');if(aria)button.setAttribute('aria-keyshortcuts',aria);else button.removeAttribute('aria-keyshortcuts');
     }
   }
   function renderTargets(){
     const current=target.value,bindings=toolbarBindings(),items=actions();
-    target.replaceChildren(...items.map(item=>{const option=document.createElement('option');option.value=item.key;option.textContent=`${item.label} — ${effectiveBinding(bindings,item.key)||'Unassigned'}`;return option;}));
+    target.replaceChildren(...items.map(item=>{const option=document.createElement('option'),chord=effectiveBinding(bindings,item.key);option.value=item.key;option.textContent=`${item.label} — ${chord||'Unassigned'}${item.key==='global:search' && globalBindingConflict(chord)?' (conflicts with saved shortcut)':''}`;return option;}));
     if(items.some(item=>item.key===current))target.value=current;
     capture.value=effectiveBinding(bindings,target.value);
   }
@@ -126,6 +128,11 @@
       const chord=shortcutFromKey(event);if(chord){event.preventDefault();event.stopImmediatePropagation();capture.value=chord;status.textContent='Press Save shortcut to apply.';}
       else if(!['Alt','Shift','Control','Meta'].includes(event.key)){event.preventDefault();event.stopImmediatePropagation();status.textContent='Press a supported key or combination.';}
       return;
+    }
+    const globalChord=shortcutFromKey(event),bindingsForGlobal=toolbarBindings();
+    const existingConflict=globalBindingConflict(globalChord);
+    if(globalChord && globalChord===effectiveBinding(bindingsForGlobal,'global:search') && !existingConflict && !document.querySelector('dialog[open]')){
+      event.preventDefault();event.stopImmediatePropagation();window.openGlobalSearch?.();return;
     }
     if(!shortcutMayActivate(event))return;
     const chord=shortcutFromKey(event);if(!chord || !Object.values(saved).includes(chord))return;
