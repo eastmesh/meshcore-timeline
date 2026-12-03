@@ -121,6 +121,7 @@ enum Expect {
     Contacts,
     OneContact,
     Channel(u8),
+    ChannelWrite(u8, String),
     Sync,
     Batt,
     Dm(ChatKey, u64),
@@ -305,10 +306,13 @@ impl App {
     }
 
     pub fn disconnect(&mut self) {
+        self.link_gen = self.link_gen.wrapping_add(1);
         if self.link.take().is_some() {
             self.note("Disconnected".into());
         }
         self.conn = Conn::Disconnected;
+        self.channel_cache_identity = None;
+        self.confirmed_channels.clear();
         self.abandon_commands();
         self.remotes.clear();
     }
@@ -379,13 +383,27 @@ impl App {
             }
             // Clear the stale command so the timeout is handled (and logged) once.
             if let Some((e, _)) = self.inflight.take() {
-                self.note(format!("No reply to command ({e:?}), continuing"));
+                // Replies do not carry request IDs: any timed-out command can
+                // otherwise be mistaken for a later channel or sync response.
+                self.note(format!("No reply to command ({e:?}); reconnecting before retry"));
                 self.on_timeout(e);
+                self.disconnect();
+                return;
             }
         }
         let login_pending = self.remotes.values().any(|r| r.login_deadline.is_some());
         let channel_sync_ready = self.channel_sync_ready();
         if let Some(c) = Self::next_command(&mut self.queue, login_pending, channel_sync_ready) {
+            if let Expect::ChannelMsg(ChatKey::Channel(secret), id) = &c.expect {
+                if !self.channel_confirmed(secret) || !c.frame.get(2).is_some_and(|idx| self.channels.iter().any(|ch| ch.idx == *idx && ch.secret == *secret && self.confirmed_channels.contains(idx))) {
+                    self.set_status(ChatKey::Channel(*secret), *id, Status::Failed);
+                    self.note("Channel changed before queued message could be sent".into());
+                    return;
+                }
+            }
+            if let Expect::ChannelWrite(idx, _) = &c.expect {
+                self.confirmed_channels.remove(idx);
+            }
             if let Some(l) = &self.link {
                 l.send(c.frame);
             }
@@ -410,8 +428,11 @@ impl App {
                 LinkEvent::Connected => self.on_connected(),
                 LinkEvent::Frame(f) => self.on_frame(&f),
                 LinkEvent::Closed(err) => {
+                    self.link_gen = self.link_gen.wrapping_add(1);
                     self.link = None;
                     self.conn = Conn::Disconnected;
+                    self.channel_cache_identity = None;
+                    self.confirmed_channels.clear();
                     self.abandon_commands();
                     match err {
                         Some(e) => {
@@ -465,6 +486,12 @@ impl App {
             }
             self.on_push(frame);
             return;
+        }
+        if let Frame::ChannelInfo { idx, .. } = &frame {
+            if !matches!(&self.inflight, Some((Expect::Channel(expected), _)) if expected == idx) {
+                self.note(format!("Ignoring late or mismatched channel response for slot {idx}"));
+                return;
+            }
         }
         // Contact streaming does not complete the in-flight command until END.
         if let (Frame::Contact(c), Some((Expect::Contacts, t))) = (&frame, &mut self.inflight) {
@@ -528,7 +555,7 @@ impl App {
                 self.toast(format!("{label}: saved"));
                 self.push(proto::app_start(), Expect::SelfInfo);
             }
-            (Expect::Label(l), Frame::Ok) => self.toast(format!("{l}: done")),
+            (Expect::Label(l), Frame::Ok) | (Expect::ChannelWrite(_, l), Frame::Ok) => self.toast(format!("{l}: done")),
             (Expect::Contacts, Frame::EndOfContacts) => {
                 self.note(format!("{} contacts loaded", self.contacts.len()));
             }
@@ -1305,7 +1332,7 @@ impl App {
     }
 
     pub fn set_channel(&mut self, idx: u8, name: &str, secret: [u8; 16]) {
-        self.push(proto::set_channel(idx, name, &secret), Expect::Label(if name.is_empty() { "Channel removed".into() } else { format!("Channel '{name}' saved") }));
+        self.push(proto::set_channel(idx, name, &secret), Expect::ChannelWrite(idx, if name.is_empty() { "Channel removed".into() } else { format!("Channel '{name}' saved") }));
         self.push(proto::get_channel(idx), Expect::Channel(idx));
     }
 
@@ -1625,6 +1652,48 @@ mod tests {
         let mut f = vec![proto::PUSH_LOG_RX_DATA, 24, (-80i8) as u8];
         f.extend(raw);
         app.on_frame(&f);
+    }
+
+    #[test]
+    fn timed_out_channel_request_invalidates_connection_before_next_command() {
+        let mut app=test_app();let (link,rx)=Link::fake();app.link=Some(link);app.conn=Conn::Connected;
+        app.channel_cache_identity=Some([0xD1;32]);app.device=Some(DeviceInfo{max_channels:1,..Default::default()});
+        app.inflight=Some((Expect::Channel(0),Instant::now()-CMD_TIMEOUT-Duration::from_millis(1)));
+        app.queue.push_back(Cmd{frame:proto::simple(proto::CMD_SYNC_NEXT_MESSAGE),expect:Expect::Sync});
+        let generation=app.link_gen;app.pump();
+        assert_eq!(app.conn,Conn::Disconnected);assert!(app.link_gen>generation);assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn queued_channel_message_is_not_sent_after_slot_changes() {
+        let mut app=test_app();let (link,rx)=Link::fake();app.link=Some(link);app.conn=Conn::Connected;
+        let key=ChatKey::Channel([5;16]);let id=outgoing(&mut app,key,100,"hello");
+        app.channels.push(Channel{idx:0,name:"replacement".into(),secret:[6;16]});app.confirmed_channels.insert(0);
+        app.queue.push_back(Cmd{frame:proto::send_channel_txt(0,100,"hello"),expect:Expect::ChannelMsg(key,id)});
+        app.pump();
+        assert!(rx.try_recv().is_err());assert_eq!(app.find_message(key,id).unwrap().status,Status::Failed);
+    }
+
+    #[test]
+    fn late_channel_response_does_not_consume_a_different_command() {
+        let mut app=test_app();
+        app.inflight=Some((Expect::Channel(1),Instant::now()));
+        let mut late=vec![proto::RESP_CHANNEL_INFO,0];late.extend([0u8;32]);late.extend([0u8;16]);
+        app.on_frame(&late);
+        assert!(matches!(app.inflight,Some((Expect::Channel(1),_))));
+    }
+
+    #[test]
+    fn channel_edit_revokes_confirmation_when_write_is_dispatched() {
+        let mut app=test_app(); let (link,rx)=Link::fake(); app.link=Some(link); app.conn=Conn::Connected;
+        app.channel_cache_identity=Some([0xD1;32]); app.device=Some(DeviceInfo{max_channels:1,..Default::default()});
+        app.channels.push(Channel{idx:0,name:"old".into(),secret:[5;16]});app.confirmed_channels.insert(0);
+        app.set_channel(0,"new",[6;16]);
+        assert!(app.channel_confirmed(&[5;16]));
+        app.pump();
+        assert_eq!(rx.try_recv().unwrap(),proto::set_channel(0,"new",&[6;16]));
+        assert!(!app.channel_confirmed(&[5;16]));
+        assert!(!app.channel_sync_ready());
     }
 
     #[test]
