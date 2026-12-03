@@ -613,6 +613,9 @@ html[data-theme="logic"] body>header,html[data-theme="logic"] nav,html[data-them
 body.header-collapsed #pageHeader> :not(#collapseHeader){display:none}
 body.header-collapsed #pageHeader{justify-content:flex-end;height:0;padding:0;border:0;overflow:visible}
 body.toolbar-collapsed .timeline-toolbar #controls{display:none}
+body.toolbar-collapsed #board .ruler-zoom{visibility:hidden}
+body.toolbar-collapsed #fullscreenToggle:not([aria-pressed=true]){display:none}
+@media(max-width:580px), (max-height:500px) and (orientation:landscape){body.toolbar-collapsed #board .row:first-child .ruler-top-controls{left:8px}}
 .timeline-toolbar #toolbarCollapseSlot{order:3;margin-left:auto;flex:0 0 auto;align-self:center}
 .timeline-toolbar #collapseToolbar{margin:0;border-radius:var(--style-control-radius,5px)}
 .timeline-toolbar #collapseToolbar svg{width:var(--style-icon-size,18px);height:var(--style-icon-size,18px);stroke-width:var(--style-icon-weight,1.7);stroke-linecap:var(--style-icon-cap,round);stroke-linejoin:var(--style-icon-join,round)}
