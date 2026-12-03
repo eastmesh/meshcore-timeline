@@ -27,6 +27,15 @@ build(){
  cargo build --release --locked
  cargo test --locked
 }
+record_install(){
+ install -m755 scripts/update-worker.py "$HOME/.local/libexec/meshcore-update-worker.py" || return
+ if git rev-parse --verify HEAD >/dev/null 2>&1 && [[ -z $(git status --porcelain) ]]; then
+  pwd -P > "$config/checkout.new" || return; mv -f "$config/checkout.new" "$config/checkout" || return
+  git rev-parse HEAD > "$config/installed-commit.new" || return; mv -f "$config/installed-commit.new" "$config/installed-commit" || return
+ else
+  rm -f "$config/checkout" "$config/installed-commit"
+ fi
+}
 install_tray(){
  step 'Installing tray launcher and desktop-login autostart'
  local share="$HOME/.local/share" desktop="$HOME/.local/share/applications/meshcore-timeline-tray.desktop"

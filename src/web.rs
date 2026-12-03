@@ -120,9 +120,60 @@ fn respond(req: Request, status: u16, mime: &str, data: Vec<u8>) {
 }
 fn reply(req: Request, status: u16, data: Value) { respond(req, status, "application/json", data.to_string().into_bytes()); }
 
+fn update_config() -> std::path::PathBuf {
+    std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(".config/meshcore-timeline")
+}
+fn update_status_at(config: &std::path::Path) -> Value {
+    let unsupported=json!({"state":"unsupported","message":"Update requires an installation made with the service installer.","installed":null,"latest":null,"available":false});
+    if !config.join("checkout").is_file() || !config.join("installed-commit").is_file() { return unsupported; }
+    let installed=std::fs::read_to_string(config.join("installed-commit")).unwrap_or_default().trim().to_string();
+    let mut status:Value=std::fs::read(config.join("update-status.json")).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or(json!({"state":"idle","message":"Check for updates.","latest":null}));
+    if matches!(status["state"].as_str(), Some("checking" | "installing")) {
+        let active = std::process::Command::new("systemctl").args(["--user", "is-active", "meshcore-web-update.service"]).output()
+            .is_ok_and(|o| o.status.success() || String::from_utf8_lossy(&o.stdout).trim() == "activating");
+        if !active {
+            status["state"] = json!("error");
+            status["message"] = json!("Update worker stopped before completing; retry the update.");
+        }
+    }
+    let latest=status["latest"].as_str().map(str::to_owned);
+    status["installed"]=json!(installed);
+    status["available"]=json!(status["state"] == "ready" && latest.as_ref().is_some_and(|s| !installed.is_empty() && *s!=installed));
+    status
+}
+fn start_update(op:&str) -> Result<(), &'static str> {
+    let config=update_config();
+    if update_status_at(&config)["state"] == "unsupported" {return Err("Updates are not supported by this installation");}
+    let helper=std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(".local/libexec/meshcore-update-worker.py");
+    if !helper.is_file() {return Err("Update helper is not installed; rerun the installer");}
+    let output=std::process::Command::new("systemd-run").args(["--user","--collect","--unit=meshcore-web-update","--property=Type=exec","--"]).arg("/usr/bin/python3").arg(helper).arg(op).output().map_err(|_|"Could not start update service")?;
+    if !output.status.success() { return Err("Could not start update service (another update may be running)"); }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updater_error_never_advertises_available() {
+        let dir = std::env::temp_dir().join(format!("updater-error-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("checkout"), "/tmp/checkout").unwrap();
+        std::fs::write(dir.join("installed-commit"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        std::fs::write(dir.join("update-status.json"), r#"{"state":"error","latest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}"#).unwrap();
+        assert_eq!(update_status_at(&dir)["available"], false);
+        std::fs::write(dir.join("update-status.json"), r#"{"state":"checking","latest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}"#).unwrap();
+        assert_eq!(update_status_at(&dir)["available"], false);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn updater_without_installer_is_explicitly_unsupported() {
+        let status=update_status_at(std::path::Path::new("/nonexistent-farscape-updater"));
+        assert_eq!(status["state"], "unsupported");
+        assert_eq!(status["available"], false);
+    }
 
     #[test]
     fn saved_ble_target_is_selected_for_startup_retry() {
@@ -277,6 +328,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
             if path == "/custom-themes.css" { respond(req, 200, "text/css; charset=utf-8", crate::themes::css().into_bytes()); continue; }
             if path == "/custom-themes.json" { reply(req, 200, crate::themes::list_json()); continue; }
             let value = match path {
+                "/api/update" => update_status_at(&update_config()),
                 "/api/state" => {
                     let channels: Vec<_> = app.channels.iter().map(|ch| {
                         let k = ChatKey::Channel(ch.secret);
@@ -316,6 +368,7 @@ pub fn run(addr: SocketAddr) -> Result<(), String> {
         let value = req.as_reader().take(4096).read_to_end(&mut body).ok().and_then(|_| serde_json::from_slice::<Value>(&body).ok()).unwrap_or(Value::Null);
         let text = |k: &str| value[k].as_str().unwrap_or("");
         let result = match text("op") {
+            "check-update" | "install-update" => start_update(text("op")),
             "scan" => { if scan.as_ref().is_none_or(|(_,t)|t.elapsed()>Duration::from_secs(12)) { scan = Some((Scanner::start(Arc::new(||{})),std::time::Instant::now())); } Ok(()) }
             "connect" => {
                 let endpoint = text("endpoint");

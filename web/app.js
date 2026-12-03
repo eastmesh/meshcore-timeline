@@ -1728,10 +1728,63 @@ function transport() {
   $('endpointLabel').hidden=type!=='tcp'; $('devices').hidden=type==='tcp'; $('pinLabel').hidden=$('scan').hidden=type!=='ble';
   if (type!=='tcp') devices().catch(()=>{});
 }
+// Updates controller
+let updateBusy=false, updateAvailable=false, updateRestarting=false;
+let updateLastStatus=null, updateStarting=null;
+const updateStatusKey=data=>JSON.stringify([data.state,data.message,data.installed,data.latest,data.available]);
+async function updatePoll() {
+  if(updateBusy)return;
+  updateBusy=true;
+  try {
+    const response=await fetch('/api/update',{cache:'no-store'});
+    if(!response.ok)throw Error(response.status===404?'Updates are not supported by this service':`Update status unavailable (HTTP ${response.status})`);
+    const data=await response.json();
+    const busy=['checking','installing','updating','restarting'].includes(String(data.state).toLowerCase());
+    const key=updateStatusKey(data);
+    // The detached worker may not have written its first status when POST returns.
+    if(updateStarting && !busy && Date.now()<updateStarting.deadline &&
+       (updateStarting.previous===null || key===updateStarting.previous)) return;
+    updateStarting=null;updateLastStatus=key;
+    updateAvailable=data.available===true;
+    updateRestarting=busy && ['installing','updating','restarting'].includes(String(data.state).toLowerCase());
+    $('updateInstalled').textContent=data.installed || 'Unknown';
+    $('updateLatest').textContent=data.latest || 'Unknown';
+    $('updateStatus').textContent=[data.state,data.message].filter(Boolean).join(': ') || 'Update status unavailable';
+    $('updateCheck').disabled=busy;
+    $('updateInstall').disabled=busy || !updateAvailable;
+  } catch(error) {
+    updateAvailable=false;
+    $('updateCheck').disabled=!!updateStarting && Date.now()<updateStarting.deadline;$('updateInstall').disabled=true;
+    $('updateStatus').textContent=updateRestarting?'Service restarting or unavailable; reconnecting automatically…':`Update status unavailable: ${error.message || error}`;
+  } finally { updateBusy=false; }
+}
+async function updateAction(op) {
+  if(updateBusy)return;
+  if(op==='install-update' && (!updateAvailable || !confirm('Install this update? The service will restart and connections will be interrupted. Existing user data is preserved.')))return;
+  updateBusy=true;$('updateCheck').disabled=true;$('updateInstall').disabled=true;
+  if(op==='install-update')updateRestarting=true;
+  $('updateStatus').textContent=op==='install-update'?'Starting installation; the service may restart…':'Checking for updates…';
+  try {
+    const response=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op})});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error || result.message || `HTTP ${response.status}`);
+  } catch(error) {
+    updateRestarting=false;updateAvailable=false;$('updateCheck').disabled=false;
+    $('updateStatus').textContent=`Update request failed: ${error.message || error}`;
+    updateBusy=false;return;
+  }
+  updateStarting={previous:updateLastStatus,deadline:Date.now()+10000};
+  updateBusy=false;await updatePoll();
+}
+$('updateCheck').onclick=()=>updateAction('check-update');
+$('updateInstall').onclick=()=>updateAction('install-update');
+setInterval(()=>{if($('radio').open && $('radio').dataset.page==='updates')updatePoll();},2000);
+// End updates controller
 function hardwareSettingsPage(page) { return ['radio','device','advanced'].includes(page); }
 function selectSettingsPage(page) {
   if(hardwareSettingsPage(page) && !radioReady) page='connection';
   $('radio').dataset.page=page;
+  if(page==='updates')updatePoll();
   for(const section of $('radio').querySelectorAll('[data-settings-page]')) section.hidden=section.dataset.settingsPage!==page;
   for(const tab of $('radioTabs').querySelectorAll('[data-settings-tab]')) tab.setAttribute('aria-pressed',String(tab.dataset.settingsTab===page));
 }
@@ -1787,7 +1840,7 @@ $('timeFormat').onchange=()=>{ timeFormat=$('timeFormat').value; try{localStorag
 $('transport').onchange=transport;
 window.addEventListener('beforeunload',()=>{persistTrackOrder();try{localStorage.setItem(TRACK_COLOR_STORAGE,JSON.stringify(trackColorOverrides));}catch{}});
 $('settingsClose').onclick=()=> $('radio').close();
-$('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); selectSettingsPage(radioReady?($('radio').dataset.page||'radio'):'connection'); };
+$('radioButton').onclick=()=>{ for (const el of $('radio').querySelectorAll('[data-edited]')) delete el.dataset.edited; $('radio').showModal(); transport(); refresh(); selectSettingsPage($('radio').dataset.page && !hardwareSettingsPage($('radio').dataset.page)?$('radio').dataset.page:(radioReady?($('radio').dataset.page||'radio'):'connection')); };
 function command(id,op,fields=()=>({})) {
   $(id).onclick=async()=>{try{await action(op,fields());$('radioError').textContent='Request queued';await refresh();}catch(err){$('radioError').textContent=err.message;}};
 }
