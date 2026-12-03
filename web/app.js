@@ -54,6 +54,11 @@ function hueInk(hue) {
   const a=0.65*Math.min(0.5,1-0.5),component=n=>{const k=(n+hue/30)%12;return (0.5-a*Math.max(-1,Math.min(k-3,9-k,1)))*255};
   return readableInk(component(0),component(8),component(4));
 }
+function senderHue(name) {
+  let hash=0;const identity=`name:${name}`;
+  for(let j=0;j<identity.length;j++)hash=((hash<<5)-hash+identity.charCodeAt(j))|0;
+  return Math.abs(hash)%360;
+}
 function trackKey(kind,id) { return `${kind}:${id}`; }
 function trackColor(kind,id) {
   const color=trackColorOverrides[trackKey(kind,id)];
@@ -826,9 +831,7 @@ function timeline() {
       b.classList.toggle('dm-failed',kind==='dm' && m[7]===true && m[5]==='Failed');
       if(kind==='channel' && String(m[2] || '').trim()) {
         // RemoteTerm hashes the name: fallback identity into a stable hue.
-        let hash=0; const identity=`name:${m[2]}`;
-        for(let j=0;j<identity.length;j++) hash=((hash<<5)-hash+identity.charCodeAt(j))|0;
-        const hue=Math.abs(hash)%360;
+        const hue=senderHue(m[2]);
         b.style.setProperty('--bubble-color',`hsl(${hue} 65% 50%)`);
         b.style.setProperty('--bubble-ink',hueInk(hue));
       }
@@ -1167,15 +1170,37 @@ $('messageActionReply').onclick=()=>{
   send.onclick=async()=>{const text=input.value.trim();if(!text)return;activeChannel=message[0];try{await action('send',{destination:message[0],text});closeMessageActionsBubble();await refresh();}catch(err){input.setCustomValidity(err.message||'Unable to send');input.reportValidity();}};
   wrap.append(input,send);$('messageActionsBubble').replaceChildren(wrap);input.focus();
 };
+function styleTimelineComposer(destination,bubble) {
+  const kind=trackKind(destination),key=trackKey(kind,destination);
+  const row=[...$('board').querySelectorAll('.row[data-track-key]')].find(r=>r.dataset.trackKey===key);
+  const lane=row?.querySelector('.lane');if(!lane)return;
+  const sample=document.createElement('button');sample.type='button';sample.className='clip';
+  sample.style.visibility='hidden';sample.style.pointerEvents='none';
+  if(kind==='channel'){
+    const sent=data.slice().reverse().find(m=>m[0]===destination && m[7]===true && String(m[2]||'').trim());
+    const name=$('nodeName')?.value || sent?.[2] || (!live?'You':'');
+    if(name){const hue=senderHue(name);sample.style.setProperty('--bubble-color',`hsl(${hue} 65% 50%)`);sample.style.setProperty('--bubble-ink',hueInk(hue));}
+  }
+  lane.append(sample);
+  const appearance=getComputedStyle(sample);
+  for(const property of ['background','color','border-top','border-right','border-bottom','border-left','border-radius','box-shadow','font-family','font-size','font-weight','line-height','width'])bubble.style.setProperty(property,appearance.getPropertyValue(property));
+  sample.remove();
+}
+function keepTimelineComposerVisible(bubble,viewportHeight) {
+  const top=Number.parseFloat(bubble.style.top)||8;
+  bubble.style.top=`${Math.max(8,Math.min(top,viewportHeight-bubble.offsetHeight-8))}px`;
+}
 function openTimelineComposer(channelId=activeChannel,point=null) {
   activeChannel=Number.isFinite(Number(channelId))?Number(channelId):activeChannel;
   if(point) {
     const bubble=$('timelineComposeBubble'),input=$('timelineComposeInput');
     bubble.dataset.destination=String(activeChannel);
+    styleTimelineComposer(activeChannel,bubble);
     bubble.hidden=false;
-    bubble.style.left=`${Math.max(8,Math.min(window.innerWidth-300,point.clientX+8))}px`;
-    bubble.style.top=`${Math.max(8,Math.min(window.innerHeight-70,point.clientY+8))}px`;
-    input.value='';input.setCustomValidity('');resizeMessageBubble(input);input.focus();
+    input.value='';input.setCustomValidity('');resizeMessageBubble(input);
+    bubble.style.left=`${Math.max(8,Math.min(window.innerWidth-(bubble.offsetWidth||300)-8,point.clientX+8))}px`;
+    bubble.style.top=`${Math.max(8,Math.min(window.innerHeight-(bubble.offsetHeight||70)-8,point.clientY+8))}px`;
+    input.focus();
     return;
   }
   $('timelineComposer').hidden=false;
@@ -1185,7 +1210,7 @@ function openTimelineComposer(channelId=activeChannel,point=null) {
 }
 $('timelineComposeClose').onclick=()=>{$('timelineComposeBubble').hidden=true;};
 $('timelineComposeSend').onclick=async()=>{const input=$('timelineComposeInput'),text=input.value.trim();if(!text)return;try{await action('send',{destination:Number($('timelineComposeBubble').dataset.destination),text});$('timelineComposeBubble').hidden=true;input.value='';await refresh();}catch(err){input.setCustomValidity(err.message||'Unable to send');input.reportValidity();}};
-$('timelineComposeInput').addEventListener('input',e=>{e.target.setCustomValidity('');resizeMessageBubble(e.target);});
+$('timelineComposeInput').addEventListener('input',e=>{e.target.setCustomValidity('');resizeMessageBubble(e.target);keepTimelineComposerVisible($('timelineComposeBubble'),window.innerHeight);});
 $('timelineComposeInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('timelineComposeSend').click();}if(e.key==='Escape')$('timelineComposeClose').click();});
 document.addEventListener('click',e=>{const bubble=$('timelineComposeBubble');if(!bubble.hidden&&!bubble.contains(e.target)&&!e.target.closest('.lane'))bubble.hidden=true;});
 function handleTimelineBackgroundClick(lane,event) {

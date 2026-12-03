@@ -624,8 +624,10 @@ body>header #collapseHeader{order:5;margin-left:auto}
 .track-height-icon{display:inline-flex;align-items:center}.track-height-icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}#trackHeightSlider{width:100px}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #board .row:first-child .lane{overflow:visible}
 .ruler-collapse-controls{position:sticky;left:8px;top:50%;transform:translateY(-50%);display:flex;float:left;width:max-content;gap:4px;z-index:20}
-.timeline-compose-bubble{position:fixed;z-index:10002;display:flex;align-items:center;gap:5px;padding:6px;background:var(--theme-bubble,#20272b);border:1px solid var(--theme-border,#53616b);border-radius:10px;box-shadow:0 3px 12px #0008}
-.timeline-compose-bubble textarea{width:220px;max-width:55vw;height:32px;max-height:160px;resize:none;overflow-y:auto;font:inherit;color:inherit;background:var(--theme-input);border:1px solid var(--theme-border);border-radius:5px;padding:5px 7px}.timeline-compose-bubble button{height:32px}.timeline-compose-bubble button:last-child{padding:2px 8px}
+.timeline-compose-bubble{position:fixed;z-index:10002;display:flex;gap:4px;align-items:flex-end;max-width:calc(100vw - 16px);padding:3px 6px;background:var(--theme-bubble,#20272b);border:1px solid var(--theme-border,#53616b);border-radius:10px;box-shadow:0 2px 7px #0007}
+.timeline-compose-bubble textarea{flex:1 1 0;min-inline-size:0;height:32px;max-height:160px;resize:none;overflow-y:auto;font:inherit;line-height:inherit;color:inherit;background:transparent;border:0;outline:0;padding:4px 2px}.timeline-compose-bubble textarea::placeholder{color:inherit;opacity:.7}.timeline-compose-bubble button{flex:0 0 44px;width:44px;height:44px;padding:2px;font:inherit;font-size:12px;color:inherit;background:transparent;border:1px solid currentColor;border-radius:5px}
+html[data-theme] #timelineComposeBubble button{background:transparent;color:inherit;border-color:currentColor;box-shadow:none}
+html[data-theme] #timelineComposeBubble button:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
 #headerCollapseSlot,#toolbarCollapseSlot{display:inline-flex;align-items:center;gap:4px}
 #headerCollapseSlot:empty,#toolbarCollapseSlot:empty{display:none}
 .message-actions-bubble{position:absolute;z-index:10001;display:flex;gap:5px;padding:5px;background:var(--theme-bubble,#20272b);border:1px solid var(--theme-border,#53616b);border-radius:10px;box-shadow:0 3px 12px #0008}
