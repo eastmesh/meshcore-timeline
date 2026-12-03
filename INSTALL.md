@@ -59,3 +59,9 @@ The browser UI has **no login or TLS**. Any device that can reach the service ca
 For a Linux archive from Releases, check its SHA-256 using `sha256sum -c SHA256SUMS.txt --ignore-missing`.
 
 The project is licensed under GPL-3.0-only. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+### Migrating an older MeshCore Timeline installation
+
+The old service must first receive this migration-capable updater: from its clean, installed checkout run `scripts/update.sh` to update from the old EastMesh main branch. Then open Settings → Updates and check for updates. The install confirmation migrates to the fixed `eastmesh/farscape` main branch in a **new sibling directory named `farscape`**; it leaves the old checkout and persistent user data in place. The service briefly restarts. Subsequent updates use the new checkout's updater.
+
+Migration refuses a dirty or mismatched installed checkout, an existing destination, or a changed upstream revision. Check again after upstream changes. If cloning or building fails, the new directory may remain for inspection; move or remove it yourself only after checking its contents before retrying. If activation succeeds but install metadata fails, follow the displayed installer repair instructions; do not assume the old binary is still active. Do not use this updater on an untrusted network: access to the update controls permits service software installation.

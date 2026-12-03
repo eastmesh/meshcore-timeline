@@ -1760,7 +1760,7 @@ async function updatePoll() {
 }
 async function updateAction(op) {
   if(updateBusy)return;
-  if(op==='install-update' && (!updateAvailable || !confirm('Install this update? The service will restart and connections will be interrupted. Existing user data is preserved.')))return;
+  if(op==='install-update' && (!updateAvailable || !confirm('Migrate to Farscape? A separate farscape checkout will be created; the old checkout and user data are preserved. The service will restart and connections will be interrupted.')))return;
   updateBusy=true;$('updateCheck').disabled=true;$('updateInstall').disabled=true;
   if(op==='install-update')updateRestarting=true;
   $('updateStatus').textContent=op==='install-update'?'Starting installation; the service may restart…':'Checking for updates…';

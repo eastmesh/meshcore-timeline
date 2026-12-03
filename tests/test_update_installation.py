@@ -28,7 +28,8 @@ class UpdateInstallationTests(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
                         PATH=str(self.bin) + ":/usr/bin:/bin", GIT_CONFIG_NOSYSTEM="1",
                         GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.com",
-                        GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.com")
+                        GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.com",
+                        GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="protocol.https.allow", GIT_CONFIG_VALUE_0="never")
         self.git("init", "-b", "main", cwd=self.seed)
         self.git("add", ".", cwd=self.seed)
         self.git("commit", "-m", "old", cwd=self.seed)
@@ -42,6 +43,7 @@ class UpdateInstallationTests(unittest.TestCase):
         self.new = self.git("rev-parse", "HEAD", cwd=self.seed).stdout.strip()
         self.git("push", str(self.remote), "main", cwd=self.seed)
         self.git("config", "--global", f"url.{self.remote.as_uri()}.insteadOf", "https://github.com/eastmesh/meshcore-timeline.git", cwd=base)
+        self.git("config", "--global", "--add", f"url.{self.remote.as_uri()}.insteadOf", "https://github.com/eastmesh/farscape.git", cwd=base)
         self.config = self.home / ".config/meshcore-timeline"
         self.config.mkdir(parents=True)
         (self.config / "bind").write_text("127.0.0.1:8876\n")
@@ -77,6 +79,113 @@ class UpdateInstallationTests(unittest.TestCase):
         self.assertEqual(self.installed.read_text(), "old binary\n")
         self.assertEqual((self.config / "installed-commit").read_text().strip(), self.old)
 
+    def test_migration_to_fresh_history_preserves_old_checkout(self):
+        import json
+        newseed = self.checkout.parent / "newseed"
+        newseed.mkdir(); (newseed / "scripts").mkdir()
+        for name in ("update.sh", "service-common.sh", "update-worker.py"):
+            shutil.copy2(ROOT / "tests/fixtures/farscape-updater/scripts" / name, newseed / "scripts" / name)
+        (newseed / ".gitignore").write_text("target/\n")
+        self.git("init", "-b", "main", cwd=newseed)
+        self.git("add", ".", cwd=newseed); self.git("commit", "-m", "fresh", cwd=newseed)
+        revision = self.git("rev-parse", "HEAD", cwd=newseed).stdout.strip()
+        remote = self.checkout.parent / "farscape.git"
+        self.git("clone", "--bare", str(newseed), str(remote), cwd=self.checkout.parent)
+        self.git("config", "--global", "--unset-all", f"url.{self.remote.as_uri()}.insteadOf", "https://github.com/eastmesh/farscape.git", cwd=self.checkout.parent)
+        self.git("config", "--global", f"url.{remote.as_uri()}.insteadOf", "https://github.com/eastmesh/farscape.git", cwd=self.checkout.parent)
+        alias = self.checkout.parent.parent / (self.checkout.parent.name + '-alias')
+        alias.symlink_to(self.checkout.parent, target_is_directory=True)
+        self.addCleanup(alias.unlink)
+        (self.config / "checkout").write_text(str(alias / self.checkout.name))
+        command = ['python3', str(ROOT / 'scripts/update-worker.py')]
+        check = subprocess.run(command + ['check-update'], env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        status = json.loads((self.config / 'update-status.json').read_text())
+        self.assertEqual(status['latest'], revision)
+        self.assertIn('migration', status['message'].lower())
+        self.assertFalse((self.checkout.parent / 'farscape').exists())
+        result = subprocess.run(command + ['install-update'], env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.git('rev-parse', 'HEAD', cwd=self.checkout).stdout.strip(), self.old)
+        self.assertEqual((self.config / 'installed-commit').read_text().strip(), revision)
+        self.assertEqual((self.config / 'checkout').read_text().strip(), str(self.checkout.parent / 'farscape'))
+        self.assertEqual((self.installed.parent / 'meshcore-update-worker.py').read_bytes(),
+                         (newseed / 'scripts/update-worker.py').read_bytes())
+        (newseed / 'version').write_text('next\n')
+        self.git('add', 'version', cwd=newseed)
+        self.git('commit', '-m', 'next', cwd=newseed)
+        next_revision = self.git('rev-parse', 'HEAD', cwd=newseed).stdout.strip()
+        self.git('push', str(remote), 'main', cwd=newseed)
+        installed_worker = ['python3', str(self.installed.parent / 'meshcore-update-worker.py')]
+        for operation in ('check-update', 'install-update'):
+            result = subprocess.run(installed_worker + [operation], env=self.env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.config / 'installed-commit').read_text().strip(), next_revision)
+        self.assertEqual(self.git('rev-parse', 'HEAD', cwd=self.checkout.parent / 'farscape').stdout.strip(), next_revision)
+        self.assertEqual(self.git('rev-parse', 'HEAD', cwd=self.checkout).stdout.strip(), self.old)
+
+    def test_migration_requires_check_and_refuses_existing_destination(self):
+        (self.config / 'checkout').write_text(str(self.checkout))
+        cmd = ['python3', str(ROOT / 'scripts/update-worker.py')]
+        def run(op):
+            return subprocess.run(cmd + [op], env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertNotEqual(run('install-update').returncode, 0)
+        self.assertEqual(run('check-update').returncode, 0)
+        dest = self.checkout.parent / 'farscape'; dest.mkdir()
+        (dest / 'keep').write_text('untouched')
+        self.assertNotEqual(run('install-update').returncode, 0)
+        self.assertEqual((dest / 'keep').read_text(), 'untouched')
+        self.assert_old()
+
+    def test_migration_refuses_changed_upstream_and_dirty_source(self):
+        (self.config / 'checkout').write_text(str(self.checkout))
+        cmd = ['python3', str(ROOT / 'scripts/update-worker.py')]
+        def run(op):
+            return subprocess.run(cmd + [op], env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(run('check-update').returncode, 0)
+        (self.seed / 'version').write_text('newer')
+        self.git('commit', '-am', 'newer', cwd=self.seed)
+        self.git('push', str(self.remote), 'main', cwd=self.seed)
+        result = run('install-update')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('check again', result.stderr)
+        self.assertFalse((self.checkout.parent / 'farscape').exists())
+        (self.checkout / 'version').write_text('local')
+        self.assertNotEqual(run('check-update').returncode, 0)
+        self.assertEqual((self.checkout / 'version').read_text(), 'local')
+        self.assert_old()
+
+    def test_migration_build_failure_preserves_old_install(self):
+        (self.config / 'checkout').write_text(str(self.checkout))
+        cmd = ['python3', str(ROOT / 'scripts/update-worker.py')]
+        check = subprocess.run(cmd + ['check-update'], env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        result = subprocess.run(cmd + ['install-update'], env={**self.env, 'FAIL_BUILD':'1'}, text=True, capture_output=True, timeout=20)
+        self.assertNotEqual(result.returncode, 0)
+        self.assert_old()
+        self.assertNotIn('systemctl --user restart', self.log.read_text())
+        import json
+        self.assertEqual(json.loads((self.config / 'update-status.json').read_text())['state'], 'error')
+
+    def test_migration_metadata_failure_preserves_old_checkout(self):
+        import json
+        for name in ('update.sh', 'service-common.sh', 'update-worker.py'):
+            shutil.copy2(ROOT / 'tests/fixtures/farscape-updater/scripts' / name, self.seed / 'scripts' / name)
+        self.git('add', 'scripts', cwd=self.seed)
+        self.git('commit', '-m', 'Farscape updater', cwd=self.seed)
+        self.git('push', str(self.remote), 'main', cwd=self.seed)
+        (self.config / 'checkout').write_text(str(self.checkout))
+        cmd = ['python3', str(ROOT / 'scripts/update-worker.py')]
+        check = subprocess.run(cmd + ['check-update'], env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.stub('install', 'if [[ "$*" == *meshcore-update-worker.py* ]]; then exit 42; fi\nexec /usr/bin/install "$@"\n')
+        result = subprocess.run(cmd + ['install-update'], env=self.env, text=True, capture_output=True, timeout=20)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.git('rev-parse', 'HEAD', cwd=self.checkout).stdout.strip(), self.old)
+        self.assertEqual(self.installed.read_text(), 'new binary\n')
+        self.assertFalse((self.config / 'installed-commit').exists())
+        self.assertEqual(json.loads((self.config / 'update-status.json').read_text())['state'], 'error')
+
     def test_bookkeeping_failure_keeps_active_checkout_and_invalidates_metadata(self):
         self.stub("install", 'if [[ "$*" == *meshcore-update-worker.py* ]]; then exit 42; fi\nexec /usr/bin/install "$@"\n')
         result = self.run_update("--expected", self.new)
@@ -100,8 +209,8 @@ class UpdateInstallationTests(unittest.TestCase):
 
     def test_worker_install_inherits_lock_without_deadlock(self):
         (self.config / 'checkout').write_text(str(self.checkout))
-        result = subprocess.run(['python3', str(ROOT / 'scripts/update-worker.py'), 'install-update'],
-                                env=self.env, text=True, capture_output=True, timeout=20)
+        code = "import importlib.util, pathlib; s=importlib.util.spec_from_file_location('w', %r); w=importlib.util.module_from_spec(s); s.loader.exec_module(w); w.run('install-update', pathlib.Path(%r), %r)" % (str(ROOT / 'scripts/update-worker.py'), str(self.config), str(self.remote))
+        result = subprocess.run(['python3', '-c', code], env=self.env, text=True, capture_output=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.config / 'installed-commit').read_text().strip(), self.new)
 
