@@ -131,11 +131,11 @@ function storedAppearance(savedTheme,savedScheme,legacyChoice) {
   return {theme:appearanceThemes.includes(savedTheme)||customAppearance(savedTheme)?savedTheme:legacy.theme,scheme:colorSchemes.includes(savedScheme)||customAppearance(savedScheme)?savedScheme:legacy.scheme};
 }
 let themeStyle='leaf', colorScheme='field-dark';
-let showBottomComposer=true, singleClickEnabled=true, doubleClickEnabled=true, messageStacking='grouped', showTrackHeightButtons=true;
+let showBottomComposer=true, singleClickEnabled=true, doubleClickEnabled=true, messageStacking='individual', showTrackHeightButtons=false;
 try {
   showBottomComposer=localStorage.getItem('showBottomComposer')!=='off';
-  showTrackHeightButtons=localStorage.getItem('showTrackHeightButtons')!=='off';
-  messageStacking=localStorage.getItem('messageStacking')==='individual'?'individual':'grouped';
+  showTrackHeightButtons=localStorage.getItem('showTrackHeightButtons')==='on';
+  messageStacking=localStorage.getItem('messageStacking')==='grouped'?'grouped':'individual';
   singleClickEnabled=localStorage.getItem('singleClickEnabled')!=='off';
   doubleClickEnabled=localStorage.getItem('doubleClickEnabled')!=='off';
   hideChannelNamesMobile=localStorage.getItem('hideChannelNamesMobile')==='on';
@@ -726,8 +726,10 @@ function revealLiveMarker(board,ruler) {
   const marker=lane.left+lane.width*liveMarkerFraction;
   if(marker<left+16 || marker>right-16) board.scrollLeft+=marker-(left+right)/2;
 }
-function timelineClipMaxHeight(rowHeight,clipInset,stackCount) {
-  return Math.max(1,Math.floor((rowHeight-2*clipInset-(stackCount-1)*8)/stackCount));
+function timelineClipMaxHeight(rowHeight,clipInset,stackCount,stackGap=8,overlay=false) {
+  const available=Math.max(1,rowHeight-2*clipInset);
+  if(overlay)return available;
+  return Math.min(available,Math.max(32,Math.floor((available-(stackCount-1)*stackGap)/stackCount)));
 }
 function groupDenseTimelineItems(items,bubbleWidth) {
   const groups=[];
@@ -747,7 +749,6 @@ function layoutTimelineMessages(placed,bubbleWidth,rowHeight,clipInset,groupMess
   }
   const count=Math.max(1,stackEnds.length),maxReadableStacks=Math.max(1,Math.floor((rowHeight-2*clipInset+8)/40));
   const dense=groupMessages && count>maxReadableStacks;
-  if(!groupMessages)rowHeight=Math.max(rowHeight,2*clipInset+count*32+(count-1)*8);
   return {items:dense?groupDenseTimelineItems(placed,bubbleWidth):placed.map(item=>({...item,messages:[item.message]})),dense,rowHeight,stackCount:dense?1:count};
 }
 function channelTrackLabel(kind,id,name) {
@@ -877,7 +878,6 @@ function timeline() {
   const orderIndex=new Map(trackOrder.map((key,index)=>[key,index]));
   const matching=allTracks;
   const tracks=matching.filter(t=>(t.kind === 'channel' || trackMessages(t.id).length || addedTimelineTracks.has(trackKey(t.kind,t.id))) && (showAllOverride || !hiddenTracks.has(trackKey(t.kind,t.id)))).filter(t=>!focusedTrackKey || trackKey(t.kind,t.id)===focusedTrackKey).sort((a,b)=>orderIndex.get(trackKey(a.kind,a.id))-orderIndex.get(trackKey(b.kind,b.id)));
-  board.classList.toggle('compact-tracks',!focusedTrackKey&&tracks.length>0&&messageStacking==='grouped'&&tracks.every(t=>getTrackHeightLines(t.kind,t.id)===1));
   if(!tracks.length) {
     const hasContent=matching.some(t=>t.kind === 'channel' || trackMessages(t.id).length || addedTimelineTracks.has(trackKey(t.kind,t.id)));
     const reason=focusedTrackKey && hasContent?'Tracks are outside the focused track.':hasContent?'Tracks are hidden. Use Show all to reveal them.':'No tracks have messages yet.';
@@ -888,6 +888,9 @@ function timeline() {
   const trackRows=tracks.map(({name,id:i,kind}) => {
     const lane=row(name,i,kind);
     const trackLines=getTrackHeightLines(kind,i);
+    const trackRow=lane.parentElement,compactTrackRow=!focusedTrackKey&&trackLines===1;
+    trackRow.classList.toggle('compact-track-row',compactTrackRow);
+    trackRow.classList.toggle('compact-message-row',compactTrackRow&&messageStacking==='grouped');
     const rowHeight=focusedTrackKey ? Math.max(trackHeightForLines(trackLines,mobileTracks),board.clientHeight-(board.querySelector('.row:first-child')?.offsetHeight||40)-2) : trackHeightForLines(trackLines,mobileTracks);
     const clipInset=trackLines===1 && !focusedTrackKey ? 0 : 3;
     lane.parentElement.style.height=`${rowHeight}px`;
@@ -906,10 +909,12 @@ function timeline() {
       return {message,x,left,right:left+bubbleWidth};
     }).sort((a,b)=>a.left-b.left || a.message[1]-b.message[1] || (a.message[4]??0)-(b.message[4]??0));
     const layout=layoutTimelineMessages(placed,bubbleWidth,rowHeight,clipInset,messageStacking==='grouped');
-    const {items:renderItems,dense,stackCount}=layout;
+    const {items:renderItems,dense,stackCount}=layout,stackGap=messageStacking==='individual'?0:8;
     if(layout.rowHeight!==rowHeight){rowHeight=layout.rowHeight;lane.parentElement.style.height=`${rowHeight}px`;lane.parentElement.style.minHeight=`${rowHeight}px`;lane.style.setProperty('--track-row-height',`${rowHeight}px`);}
-    lane.style.setProperty('--track-clip-height',`${timelineClipMaxHeight(rowHeight,clipInset,stackCount)}px`);
+    const overlay=clipInset===0&&messageStacking==='individual';
+    lane.style.setProperty('--track-clip-height',`${timelineClipMaxHeight(rowHeight,clipInset,stackCount,stackGap,overlay)}px`);
     const stackClips=[];
+    let renderOrder=0;
     const clipFragment=document.createDocumentFragment();
     for(const {message:m,x,stack:originalStack,messages:group} of renderItems) {
       const stack=dense?0:originalStack;
@@ -924,7 +929,7 @@ function timeline() {
         b.style.setProperty('--bubble-ink',hueInk(hue));
       }
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
-      b.style.top=`${clipInset}px`;b.style.zIndex=String(group.includes(selected)?10000:20+stack);
+      b.style.top=`${clipInset}px`;b.style.zIndex=String(group.includes(selected)?1000000:20+(overlay?renderOrder++:stack));
       b.dataset.timelineKey=`${i}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
       b.dataset.stack=String(stack);
       const previous=oldPositions.get(b.dataset.timelineKey);
@@ -958,21 +963,21 @@ function timeline() {
       (stackClips[stack] ||= []).push(b);
     }
     lane.append(clipFragment);
-    return {stackClips,rowHeight,clipInset};
+    return {stackClips,rowHeight,clipInset,stackGap};
   });
   const measuredStacks=stackLayouts.map(({stackClips})=>stackClips.map(clips=>(clips||[]).reduce((height,clip)=>Math.max(height,clip.offsetHeight),0)));
-  stackLayouts.forEach(({stackClips,rowHeight,clipInset},rowIndex) => {
+  stackLayouts.forEach(({stackClips,rowHeight,clipInset,stackGap},rowIndex) => {
     const stackHeights=measuredStacks[rowIndex];
     let stackTop=clipInset, spacingScale=1;
     for(const height of stackHeights) {
       const offset=stackTop-clipInset;
       if(offset>0) spacingScale=Math.min(spacingScale,Math.max(0,(rowHeight-2*clipInset-height)/offset));
-      stackTop+=height+8;
+      stackTop+=height+stackGap;
     }
     stackTop=clipInset;
     for(let stack=0;stack<stackHeights.length;stack++) {
       for(const clip of stackClips[stack]||[]) clip.style.top=`${clipInset+(stackTop-clipInset)*spacingScale}px`;
-      stackTop+=stackHeights[stack]+8;
+      stackTop+=stackHeights[stack]+stackGap;
     }
   });
   board.scrollLeft=left;
@@ -1421,8 +1426,8 @@ function previewTrackResize(state,lines) {
   const height=focusedTrackKey?Math.max(trackHeightForLines(lines,mobile),$('board').clientHeight-($('board').querySelector('.row:first-child')?.offsetHeight||40)-2):trackHeightForLines(lines,mobile);
   row.style.height=`${height}px`;row.style.minHeight=`${height}px`;lane.style.setProperty('--track-row-height',`${height}px`);
   const stacks=[...lane.querySelectorAll('.clip')].map(clip=>Number(clip.dataset.stack)||0);
-  const stackCount=Math.max(0,...stacks)+1,clipInset=lines===1&&!focusedTrackKey?0:3;
-  lane.style.setProperty('--track-clip-height',`${timelineClipMaxHeight(height,clipInset,stackCount)}px`);
+  const stackCount=Math.max(0,...stacks)+1,clipInset=lines===1&&!focusedTrackKey?0:3,stackGap=messageStacking==='individual'?0:8;
+  lane.style.setProperty('--track-clip-height',`${timelineClipMaxHeight(height,clipInset,stackCount,stackGap,clipInset===0&&messageStacking==='individual')}px`);
   const value=row.querySelector('.track-height-value');if(value)value.textContent=`${lines}L`;
   const decrease=row.querySelector('.track-height-decrease'),increase=row.querySelector('.track-height-increase');
   if(decrease){decrease.disabled=lines<=1;decrease.setAttribute('aria-label',`Decrease track height; currently ${lines} lines`);}

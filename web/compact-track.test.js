@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+test('each one-line track compacts its own header without compacting individual bubbles',()=>{assert.match(app,/trackRow\.classList\.toggle\('compact-track-row',compactTrackRow\)/);assert.match(app,/trackRow\.classList\.toggle\('compact-message-row',compactTrackRow&&messageStacking==='grouped'\)/);assert.match(html,/#board \.row\[data-track-key\]\.compact-track-row \.track-actions\s*\{display:none\}/);assert.match(html,/#board \.row\[data-track-key\]\.compact-message-row \.clip\s*\{top:0!important/);});
 test('toolbar replaces global height slider with single-line reset and per-track controls',()=>{
  assert.doesNotMatch(html,/id="trackHeightSlider"/);assert.match(html,/id="singleLineTracks"/);assert.match(app,/track-height-controls/);assert.match(app,/setTrackHeight\(kind,i/);
 });
