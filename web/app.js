@@ -675,20 +675,25 @@ function rulerTickStep(width) {
 function renderRulerTicks(lane,at=start) {
   const step=rulerTickStep(lane.clientWidth),base=Math.floor(at/step)*step;
   lane.dataset.tickBase=String(base);lane.dataset.tickStep=String(step);lane.dataset.tickSpan=String(span);lane.dataset.tickTimeFormat=timeFormat;
-  const nodes=[];
+  const existing=new Map([...lane.querySelectorAll('[data-tick-time]')].map(tick=>[tick.dataset.tickTime,tick]));
   for(let t=base;t<=at+span+step;t+=step) {
     for(let part=0;part<4;part++) {
-      const tickTime=t+part*step/4;
-      const tick=element(part?'span':'time',part?'':tickLabel(tickTime),'tick '+(part?'ruler-minor':'ruler-major'));
-      tick.dataset.tickTime=String(tickTime);
-      if(part) tick.setAttribute('aria-hidden','true');
-      nodes.push(tick);
+      const tickTime=t+part*step/4,key=String(tickTime),kind=part?'ruler-minor':'ruler-major';
+      let tick=existing.get(key);
+      if(tick && !tick.classList.contains(kind)){tick.remove();tick=null;}
+      if(!tick){
+        tick=element(part?'span':'time',part?'':tickLabel(tickTime),'tick '+kind);
+        tick.dataset.tickTime=key;
+        if(part) tick.setAttribute('aria-hidden','true');
+        lane.append(tick);
+      }else if(!part) tick.textContent=tickLabel(tickTime);
+      existing.delete(key);
     }
   }
-  if(liveTrack){const now=element('time','NOW','tick now-marker');now.setAttribute('aria-label','Live edge now');nodes.push(now);}
-  const collapseHost=lane.querySelector('.ruler-collapse-controls');
-  lane.replaceChildren(...nodes);
-  if(collapseHost) lane.append(collapseHost);
+  for(const tick of existing.values())tick.remove();
+  const now=lane.querySelector('.now-marker');
+  if(liveTrack&&!now){const marker=element('time','NOW','tick now-marker');marker.setAttribute('aria-label','Live edge now');lane.append(marker);}
+  else if(!liveTrack&&now)now.remove();
   positionRulerTicks(lane,at);
 }
 function syncRulerTicks(lane,at=start) {
@@ -699,17 +704,21 @@ function syncRulerTicks(lane,at=start) {
 function timelineGridGeometry(start,span,width,step) {
   return {spacing:width*step/span,offset:width*(Math.floor(start/step)*step-start)/span};
 }
+function rulerPixelPosition(position,pixelRatio,animate) {
+  const ratio=Number.isFinite(pixelRatio)&&pixelRatio>0?pixelRatio:1;
+  return animate?Math.round(position*ratio)/ratio:position;
+}
 function positionRulerTicks(lane,at=start) {
-  const width=lane.clientWidth;
+  const width=lane.clientWidth,pixelRatio=window.devicePixelRatio||1;
   if(width) {
     const {spacing,offset}=timelineGridGeometry(at,span,width,rulerTickStep(width));
     const board=$('board');
     board.style.setProperty('--timeline-grid-spacing',`${spacing}px`);
-    board.style.setProperty('--timeline-grid-offset',`${offset}px`);
+    board.style.setProperty('--timeline-grid-offset',`${rulerPixelPosition(offset,pixelRatio,liveTrack)}px`);
   }
   for(const tick of lane.querySelectorAll('[data-tick-time]')) {
     const tickTime=Number(tick.dataset.tickTime),fraction=(tickTime-at)/span;
-    tick.style.left=`${fraction*100}%`;
+    tick.style.left=liveTrack?`${rulerPixelPosition(fraction*width,pixelRatio,true)}px`:`${fraction*100}%`;
     tick.classList.toggle('edge-right',fraction>.9);
     tick.hidden=fraction<0 || fraction>1;
     const isMajor=tick.classList.contains('ruler-major');
@@ -810,7 +819,7 @@ function timeline() {
       picker.type='color';picker.className='track-color';picker.value=color;picker.tabIndex=-1;
       picker.title=`Track color: ${label}`;picker.setAttribute('aria-label',`Track color: ${label}`);
       title.onclick=()=>selectTrack(i);
-      header.addEventListener('click',e=>{if(!e.target.closest('button,input')) selectTrack(i);});
+      header.addEventListener('click',e=>{if(!e.target.closest('button,input,.track-resize-edge')) selectTrack(i);});
       const colorButton=element('button','','track-color-button');
       const paletteIcon=document.createElementNS('http://www.w3.org/2000/svg','svg');
       paletteIcon.setAttribute('viewBox','0 0 24 24');paletteIcon.setAttribute('aria-hidden','true');paletteIcon.classList.add('palette-icon');
@@ -847,7 +856,7 @@ function timeline() {
       resize.setAttribute('aria-label',`Resize ${label} timeline track`);resize.setAttribute('aria-valuemin','1');resize.setAttribute('aria-valuemax','15');resize.setAttribute('aria-valuenow',String(lines));resize.setAttribute('aria-valuetext',`${lines} lines`);
       resize.title=`Drag to resize ${label}; use Up and Down arrow keys`;
       resize.onkeydown=e=>{if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;e.preventDefault();e.stopPropagation();setTrackHeight(kind,i,lines+(e.key==='ArrowDown'?1:-1));};
-      r.append(resize);
+      header.append(resize);
     }
     board.append(r);return lane;
   }

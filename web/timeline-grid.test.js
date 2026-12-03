@@ -9,6 +9,11 @@ function geometry(start,span,width,step) {
  assert.ok(match,'timeline grid geometry should be computed from ruler time');
  return runInNewContext(`${match[0]}\ntimelineGridGeometry(${start},${span},${width},${step})`);
 }
+test('live ruler positions snap to physical pixels without changing static positioning',()=>{
+ const match=app.match(/function rulerPixelPosition\([^]*?\n\}/);assert.ok(match,'ruler position helper exists');
+ const f=runInNewContext(`${match[0]}\nrulerPixelPosition`);
+ assert.equal(f(10.26,2,true),10.5);assert.equal(f(10.26,1,true),10);assert.equal(f(10.26,2,false),10.26);
+});
 test('grid lines align with major time markers while panning and zooming',()=>{
  for(const [start,span,width,step] of [[1000,600,900,120],[1025,600,900,120],[1025,60,550,10],[100000,86400,1100,10800]]) {
   const {spacing,offset}=geometry(start,span,width,step);
