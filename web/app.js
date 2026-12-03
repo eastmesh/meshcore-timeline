@@ -319,8 +319,12 @@ function renderTimelineClipContent(clip,message) {
   const status=trackKind(message[0])==='dm' && message[7]===true ? dmDelivery(message[5]) : '';
   const author=element('span',String(message[2] ?? ''),'clip-sender');
   const body=document.createTextNode(` · ${message[3] ?? ''}`);
-  clip.replaceChildren(...(status?[document.createTextNode(`${status} · `)]:[]),author,body);
-  clip.renderedMessage=message;
+  const count=(clip.visibleMessages||clip.messages||[]).length;
+  const badge=count>1?element('span',`${count} messages`,'clip-group-count'):null;
+  clip.replaceChildren(...(badge?[badge]:[]),...(status?[document.createTextNode(`${status} · `)]:[]),author,body);
+  if(count>1)clip.setAttribute('aria-label',`${count} messages. Open to read and use Previous and Next to navigate.`);
+  else clip.removeAttribute('aria-label');
+  clip.renderedMessage=message;clip.dataset.visibleCount=String(count);
 }
 function chat() {
   sidebar();
@@ -694,6 +698,18 @@ function revealLiveMarker(board,ruler) {
   const marker=lane.left+lane.width*liveMarkerFraction;
   if(marker<left+16 || marker>right-16) board.scrollLeft+=marker-(left+right)/2;
 }
+function timelineClipMaxHeight(rowHeight,clipInset,stackCount) {
+  return Math.max(1,Math.floor((rowHeight-2*clipInset-(stackCount-1)*8)/stackCount));
+}
+function groupDenseTimelineItems(items,bubbleWidth) {
+  const groups=[];
+  for(const item of items){
+    let group=groups[groups.length-1];
+    if(!group || item.left>=group.left+bubbleWidth){group={...item,messages:[]};groups.push(group);}
+    group.messages.push(item.message);
+  }
+  return groups;
+}
 function timeline() {
   const board = $('board'), left = board.scrollLeft, top = board.scrollTop;
   const mobileTracks=window.matchMedia('(max-width:580px)').matches;
@@ -821,12 +837,17 @@ function timeline() {
       if(stack<0){stack=stackEnds.length;stackEnds.push(item.right);}else stackEnds[stack]=item.right;
       item.stack=stack;
     }
-    const lineHeightLimit=rowHeight-2*clipInset;
-    lane.style.setProperty('--track-clip-height',`${Math.max(1,lineHeightLimit-Math.max(0,stackEnds.length-1)*8)}px`);
+    const maxReadableStacks=Math.max(1,Math.floor((rowHeight-2*clipInset+8)/40));
+    const dense=stackEnds.length>maxReadableStacks;
+    const renderItems=dense?groupDenseTimelineItems(placed,bubbleWidth):placed.map(item=>({...item,messages:[item.message]}));
+    const stackCount=dense?1:Math.max(1,stackEnds.length);
+    lane.style.setProperty('--track-clip-height',`${timelineClipMaxHeight(rowHeight,clipInset,stackCount)}px`);
     const stackClips=[];
     const clipFragment=document.createDocumentFragment();
-    for(const {message:m,x,stack} of placed) {
+    for(const {message:m,x,stack:originalStack,messages:group} of renderItems) {
+      const stack=dense?0:originalStack;
       const b=element('button','','clip');
+      b.messages=group;b.visibleMessages=group;
       renderTimelineClipContent(b,m);
       b.classList.toggle('dm-failed',kind==='dm' && m[7]===true && m[5]==='Failed');
       if(kind==='channel' && String(m[2] || '').trim()) {
@@ -836,8 +857,7 @@ function timeline() {
         b.style.setProperty('--bubble-ink',hueInk(hue));
       }
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
-      b.style.top=`${clipInset}px`;b.style.zIndex=String(m===selected?10000:20+stack);
-      b.messages=[m];b.visibleMessages=[m];
+      b.style.top=`${clipInset}px`;b.style.zIndex=String(group.includes(selected)?10000:20+stack);
       b.dataset.timelineKey=`${i}:${m[4] ?? `${m[1]}-${m[2]}-${m[3]}`}`;
       b.dataset.stack=String(stack);
       const previous=oldPositions.get(b.dataset.timelineKey);
@@ -846,24 +866,24 @@ function timeline() {
         b.style.left=`${previous!==undefined?previous:(m[1]-previousStart)/previousSpan*laneWidth}px`;
         followTargets.push([b,`${(m[1]-start)/span*100}%`]);
       }
-      b.title=m[3];b.setAttribute('aria-current',String(m===selected));
+      b.title=group.length>1?`${group.length} messages — open and use Previous/Next` : m[3];b.setAttribute('aria-current',String(group.includes(selected)));
       let longPressTimer=0, touchDoubleTapTimer=0, lastTouchAt=0, clickTimer=0;
       b.addEventListener('pointerdown',e=>{
         if(e.button!==0 && e.pointerType!=='touch') return;
         b.longPressTriggered=false;
         if(e.pointerType==='touch') return;
-        longPressTimer=window.setTimeout(()=>{longPressTimer=0;b.longPressTriggered=true;openMessageReader(m);},550);
+        longPressTimer=window.setTimeout(()=>{longPressTimer=0;b.longPressTriggered=true;openMessageReader(b.renderedMessage);},550);
       });
       const cancelLongPress=()=>{if(longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}};
       b.addEventListener('pointerup',cancelLongPress);
       b.addEventListener('pointercancel',cancelLongPress);
       b.addEventListener('pointerleave',cancelLongPress);
-      b.addEventListener('dblclick',e=>{e.preventDefault();if(doubleClickEnabled){if(clickTimer)clearTimeout(clickTimer);clickTimer=0;showMessageActionsBubble(m,b);}});
+      b.addEventListener('dblclick',e=>{e.preventDefault();if(doubleClickEnabled){if(clickTimer)clearTimeout(clickTimer);clickTimer=0;if(b.visibleMessages.length>1)openMessageReader(b.renderedMessage);else showMessageActionsBubble(b.renderedMessage,b);}});
       b.onclick=()=>{
         if(b.longPressTriggered){b.longPressTriggered=false;return;}
         if(!singleClickEnabled && !doubleClickEnabled) return;
-        const open=()=>{for(const clip of lane.querySelectorAll('.clip')) clip.style.zIndex=String(20+Number(clip.dataset.stack||0));b.style.zIndex='10000';openMessageReader(m);};
-        if(clickTimer){clearTimeout(clickTimer);clickTimer=0;if(doubleClickEnabled){showMessageActionsBubble(m,b);return;}}
+        const open=()=>{for(const clip of lane.querySelectorAll('.clip')) clip.style.zIndex=String(20+Number(clip.dataset.stack||0));b.style.zIndex='10000';openMessageReader(b.renderedMessage);};
+        if(clickTimer){clearTimeout(clickTimer);clickTimer=0;if(doubleClickEnabled){if(b.visibleMessages.length>1)openMessageReader(b.renderedMessage);else showMessageActionsBubble(b.renderedMessage,b);return;}}
         if(doubleClickEnabled) clickTimer=window.setTimeout(()=>{clickTimer=0;if(singleClickEnabled) open();},280);
         else if(singleClickEnabled) open();
       };
@@ -948,8 +968,9 @@ function updateLiveFrame() {
       if(!visible.length) continue;
       const message=visible[0],x=(message[1]-start)/span*width;
       clip.style.left=`${x}px`;
-      if(clip.renderedMessage!==message) renderTimelineClipContent(clip,message);
-      if(clip.title!==message[3]) clip.title=message[3];
+      if(clip.renderedMessage!==message || Number(clip.dataset.visibleCount)!==visible.length) renderTimelineClipContent(clip,message);
+      const title=visible.length>1?`${visible.length} messages — open and use Previous/Next`:message[3];
+      if(clip.title!==title) clip.title=title;
     }
   }
   if(clockLayout==='milliseconds') updateTimeReadout(now);
@@ -1141,8 +1162,16 @@ let drag,reorderDrag;
 function syncCollapseControlPlacement() {
   const rulerLane=$('board').querySelector('.row:first-child .lane');
   if(!rulerLane) return;
-  let host=rulerLane.querySelector('.ruler-collapse-controls');
-  if(!host){host=element('span','','ruler-collapse-controls');rulerLane.append(host);}
+  const rulerRow=rulerLane.parentElement;
+  let host=rulerRow.querySelector('.ruler-collapse-controls');
+  if(!host)host=element('span','','ruler-collapse-controls');
+  let mobileHost=rulerRow.querySelector('.ruler-top-controls');
+  if(window.matchMedia('(max-width:580px), (max-height:500px) and (orientation:landscape)').matches){
+    if(!mobileHost){mobileHost=element('span','','ruler-top-controls');rulerRow.insertBefore(mobileHost,rulerLane.previousElementSibling);}
+    mobileHost.append(host);
+  }else{
+    rulerLane.append(host);if(mobileHost)mobileHost.remove();
+  }
   host.prepend($('fullscreenToggle'));
   const headerTarget=document.body.classList.contains('header-collapsed')?host:$('headerCollapseSlot');
   const toolbarTarget=document.body.classList.contains('toolbar-collapsed')?host:$('toolbarCollapseSlot');
@@ -1164,7 +1193,7 @@ function resizeMessageBubble(input){input.style.height='auto';input.style.height
 $('messageActionReply').onclick=()=>{
   if(!actionBubbleMessage)return;
   const message=actionBubbleMessage,wrap=element('div','','message-reply-compose'),input=document.createElement('textarea'),send=element('button','Send');
-  input.rows=1;input.placeholder='Reply…';input.maxLength=160;input.setAttribute('aria-label','Reply message');send.type='button';
+  input.rows=1;input.placeholder='Reply…';input.maxLength=160;input.setAttribute('aria-label','Reply message');send.type='button';send.id='messageReplySend';
   input.addEventListener('input',()=>{input.setCustomValidity('');resizeMessageBubble(input);});
   input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send.click();}});
   send.onclick=async()=>{const text=input.value.trim();if(!text)return;activeChannel=message[0];try{await action('send',{destination:message[0],text});closeMessageActionsBubble();await refresh();}catch(err){input.setCustomValidity(err.message||'Unable to send');input.reportValidity();}};
@@ -1305,7 +1334,7 @@ for (const type of ['pointerup','pointercancel','lostpointercapture']) board.add
 $('exitTrackFocus').onclick=()=>{if(focusedTrackKey) toggleTrackFocus(focusedTrackKey);};
 window.addEventListener('resize',()=>{
   if(focusedTrackKey || (mode==='timeline' && window.matchMedia('(max-width:580px)').matches!==lastTrackMobile)) timeline();
-  else if(mode==='timeline') {const ruler=$('board').querySelector('.row:first-child .lane');if(ruler) renderRulerTicks(ruler);}
+  else if(mode==='timeline') {const ruler=$('board').querySelector('.row:first-child .lane');if(ruler) renderRulerTicks(ruler);syncCollapseControlPlacement();}
   if(!liveTrack && !Number.isFinite(playheadTime)) updateTimeReadout();
 });
 function syncReaderViewport() {
@@ -1556,13 +1585,13 @@ async function loadSettings() {
   const cfg=await response.json(), signature=JSON.stringify(cfg);
   if (signature===settingsSignature || advanced.contains(document.activeElement)) return;
   settingsSignature=signature; advanced.hidden=false; advanced.replaceChildren();
-  const group=title=>{const d=element('details',''); d.append(element('summary',title)); advanced.append(d); return d;};
+  const group=title=>{const d=element('details','');d.dataset.shortcutScope=title;d.append(element('summary',title)); advanced.append(d); return d;};
   const field=(parent,label,value='',type='text')=>{
     const l=element('label',label+' '), input=element('input',''); input.type=type;
     if(type==='checkbox') input.checked=!!value; else input.value=value;
     l.append(input); parent.append(l); return input;
   };
-  const button=(parent,label,fn)=>{const b=element('button',label); b.onclick=async()=>{
+  const button=(parent,label,fn)=>{const b=element('button',label);b.dataset.shortcutAction=JSON.stringify([parent.closest('[data-shortcut-scope]')?.dataset.shortcutScope||'advanced',label]); b.onclick=async()=>{
     try { $('radioError').textContent=''; await fn(); } catch(e) { $('radioError').textContent=e.message; }
   }; parent.append(b);};
   const queue=async(op,values)=>{await action(op,values); $('radioError').textContent='Request queued; waiting for device readback';};
@@ -1589,7 +1618,7 @@ async function loadSettings() {
   }
   const ch=group('Channels');
   for(const [slot,name] of [...cfg.channels,...(cfg.free===null?[]:[[cfg.free,'']])]){
-    const row=element('div',''); ch.append(row);
+    const row=element('div','');row.dataset.shortcutScope=`Channels:slot:${slot}`;ch.append(row);
     const n=field(row,`Slot ${slot}`,name), key=field(row,'Channel key','','password');
     run(row,name?'Save channel':'Add channel','channel',()=>({slot,name:n.value,key:key.value}));
     if(name){button(row,'Reveal key',async()=>{if(ask('REVEAL','Show this channel key over the LAN?')){const d=await action('channel-key',{slot,confirm:'REVEAL'}); key.value=d.key;key.type='text';}});

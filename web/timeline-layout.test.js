@@ -73,7 +73,7 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /doubleClickEnabled/);
   assert.match(source, /setTimeout\([^\n]*single/);
   assert.match(source, /b\.addEventListener\('dblclick'/);
-  assert.match(source, /showMessageActionsBubble\(m,b\)/);
+  assert.match(source, /showMessageActionsBubble\(b\.renderedMessage,b\)/);
   assert.match(source, /openTimelineComposer\(channel,point\)/);
   assert.match(html, /height:0;padding:0/);
   assert.match(html, /#board \.row:first-child \.lane\{overflow:visible\}/);
