@@ -30,7 +30,8 @@
         dialog.close();focusedTrackKey=null;document.getElementById('exitTrackFocus').hidden=true;
         if(hiddenTracks.has(trackKey(trackKind(current[0]),current[0])))showAllOverride=true;
         if(mode!=='timeline')view('timeline');
-        inspect([current],current);openMessageReader(current);
+        inspect([current],current);
+        if(window.matchMedia('(max-width:580px)').matches)setTimeout(()=>openMessageReader(current),0);else openMessageReader(current);
       });
       fragment.append(button);
     }

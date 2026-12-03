@@ -617,6 +617,7 @@ function renderMessageReader() {
 }
 function openMessageReader(message) {
   if(!message) return;
+  if(window.matchMedia('(max-width:580px)').matches){showMobileMessageBubble(message);return;}
   readerMessage=message;readerAutoMention='';selected=message;
   const previousStart=start;
   selectTrack(message[0],false);
@@ -1174,17 +1175,35 @@ function syncCollapseControlPlacement() {
   headerTarget.append($('collapseHeader'));
   toolbarTarget.append($('collapseToolbar'));
 }
-let actionBubbleMessage=null;
+let actionBubbleMessage=null,actionBubbleAnchor=null;
 const messageActionCopy=$('messageActionCopy'),messageActionReply=$('messageActionReply');
 const timelineReplyDrafts=new Map();
-function closeMessageActionsBubble(){actionBubbleMessage=null;$('messageActionsBubble').hidden=true;}
-document.addEventListener('click',e=>{const bubble=$('messageActionsBubble');if(!bubble.hidden&&!bubble.contains(e.target)&&!e.composedPath().includes(bubble))closeMessageActionsBubble();});
+function closeMessageActionsBubble(){actionBubbleMessage=null;actionBubbleAnchor=null;$('messageActionsBubble').hidden=true;}
+document.addEventListener('click',e=>{const bubble=$('messageActionsBubble'),path=e.composedPath();if(!bubble.hidden&&!bubble.contains(e.target)&&!path.includes(bubble)&&!path.includes(actionBubbleAnchor))closeMessageActionsBubble();});
+function showMobileMessageBubble(message){
+  const clip=[...$('board').querySelectorAll('.clip')].find(b=>b.messages?.includes(message));
+  showMessageActionsBubble(message,clip || {getBoundingClientRect:()=>({left:8,bottom:window.innerHeight/3})});
+}
 function showMessageActionsBubble(message,clip){
   actionBubbleMessage=message;
-  const bubble=$('messageActionsBubble'),rect=clip.getBoundingClientRect();
-  bubble.hidden=false;bubble.replaceChildren(messageActionCopy,messageActionReply);
-  bubble.style.left=`${window.scrollX+Math.max(8,Math.min(window.innerWidth-bubble.offsetWidth-8,rect.left+4))}px`;
-  bubble.style.top=`${window.scrollY+Math.max(8,Math.min(window.innerHeight-bubble.offsetHeight-8,rect.bottom+6))}px`;
+  actionBubbleAnchor=clip;
+  const bubble=$('messageActionsBubble'),rect=clip.getBoundingClientRect(),mobile=window.matchMedia('(max-width:580px)').matches;
+  bubble.style.cssText='';bubble.classList.toggle('mobile-message-bubble',mobile);
+  if(mobile){
+    styleTimelineComposer(message[0],bubble);
+    const body=element('div',String(message[3]??''),'mobile-message-body'),actions=element('div','','mobile-message-actions');
+    const group=clip.visibleMessages||[];
+    if(group.length>1){
+      const index=group.indexOf(message),previous=element('button','←','mobile-message-previous'),next=element('button','→','mobile-message-next');
+      previous.type=next.type='button';previous.setAttribute('aria-label','Previous grouped message');next.setAttribute('aria-label','Next grouped message');previous.disabled=index<=0;next.disabled=index<0||index>=group.length-1;
+      previous.addEventListener('click',()=>showMessageActionsBubble(group[index-1],clip));next.addEventListener('click',()=>showMessageActionsBubble(group[index+1],clip));
+      actions.append(previous,next);
+    }
+    actions.append(messageActionCopy,messageActionReply);bubble.replaceChildren(body,actions);
+  }else bubble.replaceChildren(messageActionCopy,messageActionReply);
+  bubble.hidden=false;
+  bubble.style.left=`${(mobile?0:window.scrollX)+Math.max(8,Math.min(window.innerWidth-bubble.offsetWidth-8,rect.left+4))}px`;
+  bubble.style.top=`${(mobile?0:window.scrollY)+Math.max(8,Math.min(window.innerHeight-bubble.offsetHeight-8,rect.bottom+6))}px`;
 }
 messageActionCopy.onclick=async()=>{if(!actionBubbleMessage)return;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(String(actionBubbleMessage[3]??''));else{const a=document.createElement('textarea');a.value=String(actionBubbleMessage[3]??'');document.body.append(a);a.select();document.execCommand('copy');a.remove();}closeMessageActionsBubble();}catch{}};
 function resizeMessageBubble(input){input.style.height='auto';input.style.height=`${Math.min(input.scrollHeight,160)}px`;}
