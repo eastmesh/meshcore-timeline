@@ -13,17 +13,28 @@ function harness(){
 test('two empty track taps open floating composer after triple-tap window',()=>{const h=harness();h.tap();h.tap();assert.equal(h.opened.length,0);h.flush();assert.equal(h.opened.length,1);assert.equal(h.opened[0][0],'7');assert.equal(h.opened[0][1].clientX,40);});
 test('three track taps focus track without opening composer',()=>{const h=harness();h.tap();h.tap();h.tap();h.flush();assert.deepEqual(h.focused,['channel:7']);assert.equal(h.opened.length,0);});
 test('floating composer sends to its original track even after selection changes',async()=>{
- const code=source.slice(source.indexOf('function openTimelineComposer('),source.indexOf("$('timelineComposeInput').addEventListener"));
- const elements={timelineComposeBubble:{hidden:true,style:{},dataset:{}},timelineComposeInput:{value:'',focus(){},setCustomValidity(){}},timelineComposeSend:{},timelineComposeClose:{}};let sent;
+ const code=source.slice(source.indexOf('const timelineComposerDrafts='),source.indexOf("$('timelineComposeInput').addEventListener"));
+ const elements={timelineComposeBubble:{hidden:true,style:{},dataset:{}},timelineComposeInput:{value:'',dataset:{},focus(){},setCustomValidity(){}}};let sent;
  const ctx={activeChannel:1,window:{innerWidth:1000,innerHeight:800},Math,Number,resizeMessageBubble(){},styleTimelineComposer(){},$:id=>elements[id],action:async(type,data)=>{sent=data},refresh:async()=>{}};
- vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:100,clientY:100});ctx.activeChannel=2;elements.timelineComposeInput.value='hello';await elements.timelineComposeSend.onclick();assert.equal(sent.destination,7);
+ vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:100,clientY:100});ctx.activeChannel=2;elements.timelineComposeInput.value='hello';await ctx.sendTimelineComposer();assert.equal(sent.destination,7);
 });
 test('floating composer retains draft and reports send errors',async()=>{
- const code=source.slice(source.indexOf('function openTimelineComposer('),source.indexOf("$('timelineComposeInput').addEventListener"));let reported=false;
- const input={value:'',focus(){},setCustomValidity(s){this.error=s},reportValidity(){reported=true}},bubble={hidden:true,style:{},dataset:{}};
- const elements={timelineComposeBubble:bubble,timelineComposeInput:input,timelineComposeSend:{},timelineComposeClose:{}};
+ const code=source.slice(source.indexOf('const timelineComposerDrafts='),source.indexOf("$('timelineComposeInput').addEventListener"));let reported=false;
+ const input={value:'',dataset:{},focus(){},setCustomValidity(s){this.error=s},reportValidity(){reported=true}},bubble={hidden:true,style:{},dataset:{}};
+ const elements={timelineComposeBubble:bubble,timelineComposeInput:input};
  const ctx={activeChannel:1,window:{innerWidth:1000,innerHeight:800},Math,Number,resizeMessageBubble(){},styleTimelineComposer(){},$:id=>elements[id],action:async()=>{throw Error('Radio still verifying')},refresh:async()=>{}};
- vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:100,clientY:100});input.value='keep this';await elements.timelineComposeSend.onclick();assert.equal(input.value,'keep this');assert.equal(bubble.hidden,false);assert.equal(input.error,'Radio still verifying');assert.equal(reported,true);
+ vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:100,clientY:100});input.value='keep this';await ctx.sendTimelineComposer();assert.equal(input.value,'keep this');assert.equal(bubble.hidden,false);assert.equal(input.error,'Radio still verifying');assert.equal(reported,true);
+});
+test('dismissing and reopening restores the draft for its destination',()=>{
+ const code=source.slice(source.indexOf('const timelineComposerDrafts='),source.indexOf("$('timelineComposeInput').addEventListener"));const input={value:'',dataset:{},focus(){},setCustomValidity(){}},bubble={hidden:true,style:{},dataset:{}};const elements={timelineComposeBubble:bubble,timelineComposeInput:input};
+ const ctx={activeChannel:0,window:{innerWidth:800,innerHeight:600},Math,Number,resizeMessageBubble(){},styleTimelineComposer(){},$:id=>elements[id]};vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:10,clientY:10});input.value='unsent';ctx.closeTimelineComposer();ctx.openTimelineComposer(2,{clientX:10,clientY:10});assert.equal(input.value,'');ctx.openTimelineComposer(7,{clientX:10,clientY:10});assert.equal(input.value,'unsent');
+});
+test('sending an edited restored draft does not resurrect its earlier version',async()=>{
+ const code=source.slice(source.indexOf('const timelineComposerDrafts='),source.indexOf("$('timelineComposeInput').addEventListener"));const input={value:'',dataset:{},focus(){},setCustomValidity(){}},bubble={hidden:true,style:{},dataset:{}};const elements={timelineComposeBubble:bubble,timelineComposeInput:input};const ctx={activeChannel:0,window:{innerWidth:800,innerHeight:600},Math,Number,resizeMessageBubble(){},styleTimelineComposer(){},$:id=>elements[id],action:async()=>{},refresh:async()=>{}};vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:10,clientY:10});input.value='old draft';ctx.closeTimelineComposer();ctx.openTimelineComposer(7,{clientX:10,clientY:10});input.value='new draft';await ctx.sendTimelineComposer();ctx.openTimelineComposer(7,{clientX:10,clientY:10});assert.equal(input.value,'');
+});
+test('a delayed send cannot erase a newly opened destination draft',async()=>{
+ const code=source.slice(source.indexOf('const timelineComposerDrafts='),source.indexOf("$('timelineComposeInput').addEventListener"));const input={value:'',dataset:{},focus(){},setCustomValidity(){}},bubble={hidden:true,style:{},dataset:{}};const elements={timelineComposeBubble:bubble,timelineComposeInput:input};let finish;
+ const ctx={activeChannel:0,window:{innerWidth:800,innerHeight:600},Math,Number,resizeMessageBubble(){},styleTimelineComposer(){},$:id=>elements[id],action:()=>new Promise(resolve=>finish=resolve),refresh:async()=>{}};vm.createContext(ctx);vm.runInContext(code,ctx);ctx.openTimelineComposer(7,{clientX:10,clientY:10});input.value='first';const sending=ctx.sendTimelineComposer();ctx.openTimelineComposer(2,{clientX:10,clientY:10});input.value='second';finish();await sending;assert.equal(input.value,'second');assert.equal(bubble.hidden,false);assert.equal(bubble.dataset.destination,'2');
 });
 test('double click on ruler never opens a composer',()=>{
  const code=source.slice(source.indexOf('function handleTimelineBackgroundClick('),source.indexOf("board.addEventListener('pointerdown'"));

@@ -13,7 +13,7 @@ test('toolbar begins with new chat and show all',()=>{
  assert.doesNotMatch(controls,/id="playheadTimeLabel"/);
 });
 test('system clock and horizontal modifier zoom are wired',()=>{
- assert.match(html,/id="radioButton"[^>]*>Settings<\/button><time id="systemClock"/);
+ assert.match(html,/id="radioButton"[^>]*aria-label="Settings"[^>]*><svg[\s\S]*?<\/svg><\/button><time id="systemClock"/);
  assert.match(app,/function updateSystemClock\(/);
  assert.match(app,/Math\.abs\(e\.deltaX\)\s*>\s*Math\.abs\(e\.deltaY\)/);
  assert.match(html,/Ctrl.*horizontal.*scroll/i);

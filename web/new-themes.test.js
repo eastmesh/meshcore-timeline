@@ -61,10 +61,10 @@ test('each new style gives buttons, inputs, bubbles, chat and dialogs its own sh
   assert.match(html,/html\[data-theme="wire"\] [^{]*button:not\(\.name\)\{[^}]*border-width:0 0 2px/);
   assert.match(html,/html\[data-theme="ticket"\] [^{]*button:not\(\.name\)\{[^}]*border-style:dashed/);
 });
-test('small-screen search and ruler zoom controls keep 44px touch targets',()=>{
-  assert.match(html,/body>header #trackSearch\{[^}]*height:44px;min-height:44px/);
+test('small-screen ruler zoom and header icons keep touch targets',()=>{
+  assert.doesNotMatch(html,/id="trackSearch"/);
   assert.match(html,/@media\(max-width:580px\)\{#zoomSlider\{min-height:44px\}\}/);
-  assert.match(html,/body>header #trackSearch\{flex:1 1 110px;[^}]*min-height:44px;height:44px\}/);
+  assert.match(html,/#pageHeader :is\(#chatTab,#timelineTab,#radioButton\)\{[^}]*width:44px;height:44px/);
   assert.match(html,/@media\(max-height:500px\) and \(orientation:landscape\)\{#zoomSlider\{min-height:44px\}\}/);
 });
 

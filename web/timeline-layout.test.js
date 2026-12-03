@@ -25,8 +25,8 @@ test('preserves the existing timeline controls and track header layout', () => {
   for (const id of ['previousMessage','nextMessage','showAll','playToggle','playbackSpeed','stopPlayback','followToggle','liveToggle','timelineNewChat']) {
     assert.ok(html.includes(`id="${id}"`), id);
   }
-  assert.equal((html.match(/id="trackSearch"/g)||[]).length,1);
-  assert.match(html, /<header id="pageHeader"><strong><span class="brand-wordmark"[^>]*>Farscape<\/span><\/strong><input id="trackSearch"/);
+  assert.doesNotMatch(html, /id="trackSearch"/);
+  assert.match(html, /<header id="pageHeader"><strong><span class="brand-wordmark"[^>]*>Farscape<\/span><\/strong><small id="connection"/);
   assert.match(html, /id="nextMessage"[\s\S]*?data-op="reset"/);
   assert.ok(html.includes('id="timelineChatDialog"'));
   assert.ok(html.includes('id="timelineChatTarget"'));
@@ -52,11 +52,11 @@ test('preserves the existing timeline controls and track header layout', () => {
   assert.match(source, /toolbar-collapsed/);
   assert.match(source, /function keyboardTargetIsTextEntry/);
   assert.match(source, /keyboardTargetIsTextEntry\(e\.target\)/);
-  for (const key of ['j','k','l','t','arrowleft','arrowright','home','end','f']) assert.match(source, new RegExp(`key==='${key}'`));
-  assert.match(source, /key==='\+' \|\| key==='='/);
-  assert.match(source, /key==='-' \|\| key==='_'/);
-  assert.match(source, /playbackRunning \? adjustPlaybackSpeed\(-1\) : seekPlayback\(-1\)/);
-  assert.match(source, /playbackRunning \? adjustPlaybackSpeed\(1\) : seekPlayback\(1\)/);
+  assert.match(source, /window\.handleTimelineShortcut\(e\)/);
+  const shortcuts=readFileSync(new URL('./button-shortcuts.js',import.meta.url),'utf8');
+  for(const key of ["'J'","'K'","'L'","'T'","'ArrowLeft'","'ArrowRight'","'Home'","'End'","'F'","'+'","'='","'-'","'_'"])assert.ok(shortcuts.includes(key),key);
+  assert.match(shortcuts, /playbackRunning\?adjustPlaybackSpeed\(-1\):seekPlayback\(-1\)/);
+  assert.match(shortcuts, /playbackRunning\?adjustPlaybackSpeed\(1\):seekPlayback\(1\)/);
   assert.match(source, /if\(!Number\.isFinite\(cueTime\)\) setCuePoint\(\)/);
   assert.match(html, /data-settings-tab="display"/);
   assert.match(html, /data-settings-tab="shortcuts"/);

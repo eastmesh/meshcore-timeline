@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
-test('timeline search includes message text as well as track names',()=>{
- assert.match(app,/function trackMatchesSearch\(/);
- assert.match(app,/trackMatchesSearch\(t,query\)/);
- assert.match(html,/Search tracks and messages/);
+test('header search was removed while the chat conversation search remains',()=>{
+ assert.doesNotMatch(app,/\$\('trackSearch'\)/);
+ assert.doesNotMatch(html,/id="trackSearch"/);
+ assert.match(html,/id="search" type="search" aria-label="Search conversations"/);
 });
 test('message sender is rendered as a separately shaded element',()=>{
  assert.match(app,/function renderTimelineClipContent\(/);
