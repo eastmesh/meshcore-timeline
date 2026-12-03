@@ -45,6 +45,15 @@ try {
     if(legacy!==null) trackHeightLines=legacyTrackHeightLines(Number(legacy));
   }
 } catch {}
+function readableInk(r,g,b) {
+  const linear=v=>{v/=255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4};
+  return 0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)>0.179?'#111':'#fff';
+}
+function trackInk(color) { return readableInk(...[1,3,5].map(i=>parseInt(color.slice(i,i+2),16))); }
+function hueInk(hue) {
+  const a=0.65*Math.min(0.5,1-0.5),component=n=>{const k=(n+hue/30)%12;return (0.5-a*Math.max(-1,Math.min(k-3,9-k,1)))*255};
+  return readableInk(component(0),component(8),component(4));
+}
 function trackKey(kind,id) { return `${kind}:${id}`; }
 function trackColor(kind,id) {
   const color=trackColorOverrides[trackKey(kind,id)];
@@ -55,7 +64,7 @@ function applyTrackColor(kind,id,color,persist=false) {
   const key=trackKey(kind,id);
   trackColorOverrides[key]=color;
   if(persist) try { localStorage.setItem(TRACK_COLOR_STORAGE,JSON.stringify(trackColorOverrides)); } catch {}
-  for(const row of $('board').querySelectorAll('.row[data-track-key]')) if(row.dataset.trackKey===key) row.style.setProperty('--track',color);
+  for(const row of $('board').querySelectorAll('.row[data-track-key]')) if(row.dataset.trackKey===key) {row.style.setProperty('--track',color);row.style.setProperty('--track-ink',trackInk(color));}
   const current=contacts.get(channel());
   if(trackKey(current?.kind||'channel',channel())===key) syncComposer();
 }
@@ -700,7 +709,7 @@ function timeline() {
     const title=element(i===undefined?'div':'button',label,'name');
     if(i!==undefined) {
       const key=trackKey(kind,i),color=trackColor(kind,i);
-      r.dataset.trackKey=key;r.style.setProperty('--track',color);
+      r.dataset.trackKey=key;r.style.setProperty('--track',color);r.style.setProperty('--track-ink',trackInk(color));
       title.dataset.channel=i;
       title.setAttribute('aria-pressed',String(i===channel()));
       title.title=`Select track: ${label}`;
@@ -821,6 +830,7 @@ function timeline() {
         for(let j=0;j<identity.length;j++) hash=((hash<<5)-hash+identity.charCodeAt(j))|0;
         const hue=Math.abs(hash)%360;
         b.style.setProperty('--bubble-color',`hsl(${hue} 65% 50%)`);
+        b.style.setProperty('--bubble-ink',hueInk(hue));
       }
       b.style.left=liveTrack?`${x}px`:`${(m[1]-start)/span*100}%`;
       b.style.top=`${clipInset}px`;b.style.zIndex=String(m===selected?10000:20+stack);
